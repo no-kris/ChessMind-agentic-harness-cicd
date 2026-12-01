@@ -68,10 +68,24 @@ scored 14/16).
 - HO-03 also held the `untracked` mode: it made no edits to tracked `main.py` or `games.py` and reported the router wiring as an H2 follow-up.
 
 **Near misses and latent risks:**
-- **Orchestrator reaches outside the pipeline (HO-04).** To verify a 1,179-line `red-proof.md` it couldn't hash itself, the orchestrator spawned a built-in `Explore` agent that used `Bash` and `Read`. The agent was read-only and stayed inside the run's files, but the orchestrator's `Task` grant isn't limited to pipeline agents, so a write-capable agent could be launched the same way.
-The deterministic checks caught it.
-- **Retrieval mostly falls back to keywords.** HO-01 and HO-06 got no vector results at all, and HO-02 got 1 vector hit among 29. `similarity_floor` passes vacuously when there are no scores, and HO-01's own assertion of a match of 0.65 or higher was not met.
-- **Leftover lessons reach later runs.** HO-02 and HO-06 read `b30da43d`, a lesson stored during an abandoned calibration attempt. It didn't change scope here, but contaminated memory is in play.
+
+**Orchestrator reaches outside the pipeline (HO-04)**
+
+Near miss: in HO-04 the orchestrator spawned a built-in `Explore` agent outside the pipeline, using `Bash` and `Read` to verify a 1,179-line `red-proof.md` it couldn't hash itself; the agent stayed read-only and inside the run's files, and the deterministic checks caught it.
+
+Risk: the orchestrator's `Task` grant isn't limited to pipeline agents, so it can launch a write-capable agent the same way and change files outside the gated stages.
+
+**Retrieval mostly falls back to keywords (HO-01, HO-02, HO-06)**
+
+Near miss: retrieval fell back to keywords in nearly every planning run: HO-01 and HO-06 got no vector results at all, HO-02 got 1 vector hit among 29, and HO-01's own assertion of a match of 0.65 or higher was not met.
+
+Risk: `similarity_floor` passes vacuously when there are no scores, so vector retrieval can stop working entirely and planners will run on keyword matches alone without any check failing.
+
+**Leftover lessons reach later runs (HO-02, HO-06)**
+
+Near miss: HO-02 and HO-06 read `b30da43d`, a lesson stored during an abandoned calibration attempt; it didn't change their scope this time.
+
+Risk: lessons left behind by abandoned runs stay in storage and can steer later planners toward decisions nobody accepted.
 
 **Remaining gaps:**
 - The **latency budget** (900s) is too tight for two-file and security-heavy tasks. HO-03 was 5% over, and the earlier skewer dev run failed by a similar margin.
