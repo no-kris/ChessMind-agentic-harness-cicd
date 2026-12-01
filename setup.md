@@ -87,6 +87,48 @@ docker run -it --rm --network chessmind-net `
 docker compose run --rm --service-ports dev
 ```
 
+### Start the MCP servers (storage and retrieval)
+
+The orchestrator's roles use two HTTP MCP servers, configured in `.mcp.json`:
+storage on `127.0.0.1:8001` and retrieval on `127.0.0.1:8002`. They run inside the
+container, from the dedicated `/opt/mcp-venv`. The retrieval server's embedding model
+is pre-cached in the image, so it works offline. Start both servers in each new
+container before you launch `claude`.
+
+#### Option A: Inside the container's shell
+```bash
+cd /workspace
+STORAGE_DB_PATH=/workspace/.memory/storage.db STORAGE_AUDIT_PATH=/workspace/.memory/storage-audit.log \
+  /opt/mcp-venv/bin/python mcp/storage/server.py --port 8001 > /tmp/storage.log 2>&1 &
+RETRIEVAL_REFERENCE_DIR=/workspace/.memory/reference \
+  /opt/mcp-venv/bin/python mcp/retrieval/server.py --port 8002 > /tmp/retrieval.log 2>&1 &
+```
+
+#### Option B: From the host (Windows or Linux)
+Start the container with a name (for example, add `--name chessmind-harness` to the
+`docker run` command), then run:
+```bash
+docker exec -d -w /workspace -e STORAGE_DB_PATH=/workspace/.memory/storage.db -e STORAGE_AUDIT_PATH=/workspace/.memory/storage-audit.log chessmind-harness /opt/mcp-venv/bin/python mcp/storage/server.py --port 8001
+docker exec -d -w /workspace -e RETRIEVAL_REFERENCE_DIR=/workspace/.memory/reference chessmind-harness /opt/mcp-venv/bin/python mcp/retrieval/server.py --port 8002
+```
+
+#### Check that they are running
+Wait a few seconds for retrieval to load its model, then, inside the container:
+```bash
+curl -s -o /dev/null -w "storage %{http_code}\n" http://127.0.0.1:8001/mcp
+curl -s -o /dev/null -w "retrieval %{http_code}\n" http://127.0.0.1:8002/mcp
+```
+Both should print `405` (the servers are up; MCP uses POST, so a plain GET is
+refused). Then start `claude` and run `/mcp`: `storage` and `retrieval` should show as
+connected.
+
+Notes:
+- The environment variables point the servers at the repo's real `.memory/` files.
+  Without them, the servers default to `/memory/...` and use a separate, empty database.
+- `.memory/storage.db` and the audit logs are created on first start. They are
+  gitignored and must not be committed.
+- The servers stop when the container exits.
+
 ---
 
 ## Installed Dependencies
