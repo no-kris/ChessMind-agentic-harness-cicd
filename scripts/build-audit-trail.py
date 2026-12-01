@@ -33,8 +33,10 @@ def main() -> int:
     parser.add_argument("--changed-files", default="")
     parser.add_argument("--touches-policy", default="false")
     parser.add_argument("--requires-governed-check", default="false")
+    parser.add_argument("--build-result", default="unknown")
     parser.add_argument("--policy-result", default="unknown")
     parser.add_argument("--governed-result", default="unknown")
+    parser.add_argument("--chessmind-result", default="unknown")
     parser.add_argument("--review-result", default="unknown")
     parser.add_argument("--artifacts", default="ci-artifacts")
     args = parser.parse_args()
@@ -43,6 +45,7 @@ def main() -> int:
 
     policy_report = load_json(artifact_dir / "policy-report.json", {})
     governed_report = load_json(artifact_dir / "governed-file-report.json", {})
+    chessmind_report = load_json(artifact_dir / "chessmind-harness-report.json", {})
     review_audit = load_json(artifact_dir / "review-audit.json", {})
     review_output = load_text(artifact_dir / "review-output.md", "")
 
@@ -59,13 +62,16 @@ def main() -> int:
             "requires_governed_check": args.requires_governed_check == "true",
         },
         "results": {
+            "build_image": args.build_result,
             "policy_gate": args.policy_result,
             "governed_file_gate": args.governed_result,
+            "chessmind_tests": args.chessmind_result,
             "advisory_review": args.review_result,
         },
         "reports_present": {
             "policy_report": bool(policy_report),
             "governed_file_report": bool(governed_report),
+            "chessmind_harness_report": bool(chessmind_report),
             "review_audit": bool(review_audit),
             "review_output": bool(review_output),
         },
@@ -76,6 +82,10 @@ def main() -> int:
         "governed_report_summary": {
             "exitcode": governed_report.get("exitcode"),
             "tests": len(governed_report.get("tests", [])),
+        },
+        "chessmind_harness_summary": {
+            "exitcode": chessmind_report.get("exitcode"),
+            "tests": len(chessmind_report.get("tests", [])),
         },
         "review_audit": review_audit,
     }

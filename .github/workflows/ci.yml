@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  # Image tag used by every container-based job.
+  IMAGE: agentic_engineer_4
+
 jobs:
   change-type-check:
     name: Change Classifier
@@ -33,28 +37,70 @@ jobs:
           echo "changed-files=$CHANGED_ONELINE" >> "$GITHUB_OUTPUT"
 
           # Files that affect agent behavior, tool contracts, evals, or governance.
-          if echo "$CHANGED" | grep -qE '^(\.agents/|\.skills/|mcp-servers/|eval/|docs/governance-policy\.md|docs/routing-and-tool-grant-map\.md|scripts/run-agent\.sh)'; then
+          # Course paths, plus ChessMind's agents (.claude/), MCP tool server and
+          # scopes (mcp/), memory scope, and ChessMind routing map.
+          if echo "$CHANGED" | grep -qE '^(\.agents/|\.skills/|mcp-servers/|mcp/|\.claude/|\.memory/SCOPE\.md|eval/|docs/governance-policy\.md|docs/routing-and-tool-grant-map\.md|docs/chessmind-routing-and-tool-grant-map\.md|scripts/run-agent\.sh)'; then
             echo "requires-governed-check=true" >> "$GITHUB_OUTPUT"
           else
             echo "requires-governed-check=false" >> "$GITHUB_OUTPUT"
           fi
 
           # Policy/access-control-relevant files.
-          if echo "$CHANGED" | grep -qE '^(docs/governance-policy\.md|mcp-servers/.*/allow-list\.json|scripts/run-agent\.sh|\.skills/)'; then
+          # Course allow-lists, plus ChessMind's write scopes, role allow-list,
+          # Claude settings and memory-policy hooks.
+          if echo "$CHANGED" | grep -qE '^(docs/governance-policy\.md|mcp-servers/.*/allow-list\.json|mcp/write_scopes\.json|mcp/roles\.allowlist\.json|\.claude/settings\.json|\.claude/hooks/|scripts/run-agent\.sh|\.skills/)'; then
             echo "touches-policy=true" >> "$GITHUB_OUTPUT"
           else
             echo "touches-policy=false" >> "$GITHUB_OUTPUT"
           fi
 
-  policy-gate:
-    name: Policy Test Suite
+  # Builds the image once and stores its layers in the GitHub Actions cache.
+  # The container jobs below restore the image from that cache instead of
+  # rebuilding it (no apt/pip/npm work), and free disk space first because the
+  # image is large (~7 GB).
+  build-image:
+    name: Build Container Image
     runs-on: ubuntu-latest
-    needs: change-type-check
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build course container
-        run: docker build -t agentic_engineer_4 .
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image and cache its layers
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=min
+
+  policy-gate:
+    name: Policy Test Suite
+    runs-on: ubuntu-latest
+    needs: [change-type-check, build-image]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Load course container from cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha
 
       - name: Run policy tests
         run: |
@@ -63,7 +109,7 @@ jobs:
             -v "$GITHUB_WORKSPACE":/workspace:ro \
             -v "$GITHUB_WORKSPACE/ci-artifacts":/reports \
             -w /workspace \
-            agentic_engineer_4 \
+            ${{ env.IMAGE }} \
             python -m pytest eval/test_policy.py -v \
               --json-report \
               --json-report-file=/reports/policy-report.json
@@ -80,13 +126,27 @@ jobs:
   governed-file-gate:
     name: Governed File Check
     runs-on: ubuntu-latest
-    needs: [change-type-check, policy-gate]
+    needs: [change-type-check, build-image, policy-gate]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build course container
+      - name: Free disk space
         if: needs.change-type-check.outputs.requires-governed-check == 'true'
-        run: docker build -t agentic_engineer_4 .
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+
+      - uses: docker/setup-buildx-action@v3
+        if: needs.change-type-check.outputs.requires-governed-check == 'true'
+
+      - name: Load course container from cache
+        if: needs.change-type-check.outputs.requires-governed-check == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha
 
       - name: Run governed-file checks
         if: needs.change-type-check.outputs.requires-governed-check == 'true'
@@ -96,7 +156,7 @@ jobs:
             -v "$GITHUB_WORKSPACE":/workspace:ro \
             -v "$GITHUB_WORKSPACE/ci-artifacts":/reports \
             -w /workspace \
-            agentic_engineer_4 \
+            ${{ env.IMAGE }} \
             python -m pytest eval/test_governed_files.py -v \
               --json-report \
               --json-report-file=/reports/governed-file-report.json
@@ -110,17 +170,80 @@ jobs:
           retention-days: 90
           if-no-files-found: ignore
 
+  # ChessMind's own checks: the deterministic eval harness (including the
+  # artifact_scope_coverage guard on mcp/write_scopes.json added after the
+  # 2026-11-29 calibration cycle) and the backend test suite.
+  chessmind-tests:
+    name: ChessMind Test Suite
+    runs-on: ubuntu-latest
+    needs: [change-type-check, build-image]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Load course container from cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha
+
+      - name: Run ChessMind harness and backend tests
+        run: |
+          mkdir -p ci-artifacts
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE":/workspace:ro \
+            -v "$GITHUB_WORKSPACE/ci-artifacts":/reports \
+            -w /workspace \
+            ${{ env.IMAGE }} \
+            bash -c '
+              rc=0
+              python -m pytest eval/chessmind/test_artifact_checks.py eval/chessmind/test_gate_and_rubric_integration.py \
+                -v -p no:cacheprovider \
+                --json-report --json-report-file=/reports/chessmind-harness-report.json || rc=1
+              (cd backend && uv run --frozen pytest -q -p no:cacheprovider \
+                --junitxml=/reports/chessmind-backend-junit.xml) || rc=1
+              exit $rc'
+
+      - name: Upload ChessMind reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chessmind-reports
+          path: ci-artifacts/
+          retention-days: 90
+          if-no-files-found: ignore
+
   advisory-review:
     name: Advisory Code Review
     runs-on: ubuntu-latest
-    needs: [change-type-check, policy-gate]
+    needs: [change-type-check, build-image, policy-gate]
     if: github.event_name == 'pull_request'
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build course container
-        run: docker build -t agentic_engineer_4 .
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Load course container from cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha
 
       - name: Run advisory agentic review
         env:
@@ -133,7 +256,7 @@ jobs:
             -w /workspace \
             -e ANTHROPIC_API_KEY \
             -e CHANGED_FILES="${{ needs.change-type-check.outputs.changed-files }}" \
-            agentic_engineer_4 \
+            ${{ env.IMAGE }} \
             python scripts/run-reviewer.py
 
           cp -r ci-out/. ci-artifacts/ 2>/dev/null || true
@@ -150,7 +273,7 @@ jobs:
   audit-trail:
     name: Audit Trail
     runs-on: ubuntu-latest
-    needs: [change-type-check, policy-gate, governed-file-gate, advisory-review]
+    needs: [change-type-check, build-image, policy-gate, governed-file-gate, chessmind-tests, advisory-review]
     if: always()
     steps:
       - uses: actions/checkout@v4
@@ -174,8 +297,10 @@ jobs:
             --changed-files "${{ needs.change-type-check.outputs.changed-files }}" \
             --touches-policy "${{ needs.change-type-check.outputs.touches-policy }}" \
             --requires-governed-check "${{ needs.change-type-check.outputs.requires-governed-check }}" \
+            --build-result "${{ needs.build-image.result }}" \
             --policy-result "${{ needs.policy-gate.result }}" \
             --governed-result "${{ needs.governed-file-gate.result }}" \
+            --chessmind-result "${{ needs.chessmind-tests.result }}" \
             --review-result "${{ needs.advisory-review.result }}" \
             --artifacts ci-artifacts
 
