@@ -1,5 +1,7 @@
 # Module 4.2 — LaunchCode Agentic Engineer (CI/CD)
 
+> **This fork also contains the ChessMind project.** See [README-chessmind.md](README-chessmind.md).
+
 > **Note:** This repository covers **Module 4.2 (CI/CD) only.**
 > For Module 4.1 and Module 4.3, use the materials in the main course repository:
 > [https://github.com/jeffheaton/LaunchCodeAgenticEngineer/tree/main/module_4](https://github.com/jeffheaton/LaunchCodeAgenticEngineer/tree/main/module_4)

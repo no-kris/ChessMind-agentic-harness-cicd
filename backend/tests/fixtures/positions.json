@@ -1,0 +1,44 @@
+[
+  {
+    "id": "white_opening_move",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "move": "e2e4",
+    "expected_bucket": "good",
+    "loss_cp": 0
+  },
+  {
+    "id": "black_opening_reply",
+    "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+    "move": "e7e5",
+    "expected_bucket": "good",
+    "loss_cp": 0
+  },
+  {
+    "id": "white_hangs_queen",
+    "fen": "r2q1rk1/ppp2pp1/2n1pn1p/3p2N1/3P1P2/2PQ4/PP3PPP/RN3RK1 w - - 0 11",
+    "move": "d3h7",
+    "expected_bucket": "blunder",
+    "loss_cp": 813
+  },
+  {
+    "id": "black_misses_mate",
+    "fen": "6k1/2p2pp1/8/2R4P/8/5bP1/7K/6r1 b - - 0 45",
+    "move": "g1f1",
+    "expected_bucket": "blunder",
+    "loss_cp": 9537
+  },
+  {
+    "id": "white_passive_move",
+    "fen": "rnbqkbnr/ppp2pp1/3p3p/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4",
+    "move": "a2a3",
+    "expected_bucket": "inaccuracy",
+    "loss_cp": 55
+  },
+  {
+    "id": "black_loses_pawn",
+    "fen": "rnbq1rk1/pppp2bp/2n1p1p1/5p2/3P1B2/2PBPN2/PP1N1PPP/R2Q1RK1 b - - 0 8",
+    "move": "d8f6",
+    "expected_bucket": "mistake",
+    "loss_cp": 220
+  }
+]

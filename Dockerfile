@@ -1,28 +1,34 @@
-FROM python:3.12-slim
+# Combined image: LaunchCode Module 4.2 harness (CI/CD) + ChessMind target codebase
+# and its TDD/memory agent setup.
+FROM python:3.13-slim
 
 WORKDIR /workspace
 
-# --- Environment variables ---
-# Prevent .pyc files and enable unbuffered output for cleaner container logs
+# --- Environment ---
+# Python: no .pyc files, unbuffered logs.
+# Model caches live outside /workspace so a bind mount of the repo cannot shadow
+# the offline embedding model pre-cached at build time (see the RUN below).
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    # HuggingFace / Sentence Transformers cache inside the workspace so it
-    # persists across container runs when /workspace is bind-mounted.
-    # These dirs are created below; if /workspace is bind-mounted the host
-    # directory will shadow them, but HF will re-create subdirs as needed.
-    HF_HOME=/workspace/.cache/huggingface \
-    SENTENCE_TRANSFORMERS_HOME=/workspace/.cache/sentence-transformers
+    HF_HOME=/opt/hf-cache \
+    SENTENCE_TRANSFORMERS_HOME=/opt/hf-cache/sentence-transformers \
+    STOCKFISH_PATH=/usr/games/stockfish \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    PATH="/opt/venv/bin:$PATH"
 
 # --- OS packages ---
-# Core tools (curl, git, etc.) plus Module 4.2 diagnostics/build dependencies:
-#   build-essential / python3-dev  — compile Python packages with C extensions
-#   sqlite3                        — inspect SQLite DBs used by storage MCP server
-#   jq                             — parse/pretty-print JSON from MCP responses
-#   unzip / less / tree            — general file inspection
-#   iproute2 / net-tools / lsof    — inspect listening ports and network state
-#   dnsutils                       — DNS lookup inside the container
-#   make                           — run Makefiles in lesson starter kits
+#   build-essential / python3-dev  compile Python packages with C extensions
+#   sqlite3                        inspect SQLite DBs used by the storage MCP server
+#   jq                             parse/pretty-print JSON from MCP responses
+#   ripgrep                        fast code search for agents
+#   stockfish                      chess engine used by ChessMind's tests and services
+#   iproute2 / net-tools / lsof    inspect listening ports and network state
+#   dnsutils                       DNS lookup inside the container
+#   make                           run Makefiles in lesson starter kits
+# Node.js is installed from NodeSource below (not the distro package) so that
+# npm and node versions are the ones ChessMind expects.
 RUN apt-get update && apt-get install -y \
     curl \
     git \
@@ -30,13 +36,13 @@ RUN apt-get update && apt-get install -y \
     ca-certificates \
     nano \
     procps \
-    nodejs \
-    npm \
     gettext-base \
     build-essential \
     python3-dev \
     sqlite3 \
     jq \
+    ripgrep \
+    stockfish \
     unzip \
     less \
     tree \
@@ -47,12 +53,24 @@ RUN apt-get update && apt-get install -y \
     make \
     && rm -rf /var/lib/apt/lists/*
 
-# --- Python packages ---
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Node 22 LTS (includes npm)
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
 
-# Verify critical Module 4.2 imports so the build fails fast on a bad package
-# rather than surprising students at runtime.
+# uv (used by ChessMind's backend and MCP servers)
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+
+# --- Python packages (system interpreter, course requirements) ---
+# CPU-only PyTorch, pinned as a constraint so requirements.txt (sentence-transformers)
+# cannot replace it with the CUDA build from PyPI.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
+    && python3 -c "import torch; open('/tmp/torch-constraint.txt','w').write('torch==' + torch.__version__ + '\n')"
+COPY requirements.txt .
+RUN pip install --no-cache-dir -c /tmp/torch-constraint.txt -r requirements.txt \
+    && rm -f /tmp/torch-constraint.txt
+
+# Fail fast on a bad package rather than at runtime.
 RUN python3 -c "\
 import fastmcp; \
 import mcp; \
@@ -65,6 +83,20 @@ import httpx; \
 import rank_bm25; \
 print('All Module 4.2 imports OK')"
 
+# --- Dedicated MCP runtime for ChessMind's storage and retrieval servers ---
+# Its own venv so the MCP servers do not depend on the course requirements.
+# CPU-only PyTorch goes in first (as in ChessMind's original Dockerfile) so
+# sentence-transformers does not pull the CUDA build. The embedding model is
+# pre-cached here for offline use.
+RUN uv venv /opt/mcp-venv \
+    && uv pip install --python /opt/mcp-venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch \
+    && uv pip install --python /opt/mcp-venv/bin/python fastmcp sqlite-vec sentence-transformers uvicorn \
+    && /opt/mcp-venv/bin/python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+
+# Offline at runtime: no model downloads once the container is running.
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+
 # --- Node/npm agent tooling ---
 # Claude Code is the primary agent harness for this course.
 RUN npm install -g @anthropic-ai/claude-code
@@ -76,7 +108,7 @@ RUN npm install -g opencode-ai
 RUN npm install -g @modelcontextprotocol/server-slack
 RUN npm install -g @gongrzhe/server-gmail-autoauth-mcp
 
-# Verify Node tooling versions (non-fatal for version flags, fatal for missing binaries).
+# Verify Node tooling (fatal for missing binaries, non-fatal for version flags).
 RUN node --version && \
     npm --version && \
     (claude --version 2>/dev/null || claude version 2>/dev/null || echo "claude installed (no --version flag)") && \
@@ -90,56 +122,53 @@ RUN curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc \
     && apt-get update && apt-get install -y ngrok \
     && rm -rf /var/lib/apt/lists/*
 
-# --- Claude Code configuration ---
-RUN mkdir -p /root/.claude/skills
-COPY skills/ /root/.claude/skills/
+# --- Claude Code user settings and status line (ChessMind) ---
+COPY settings.json /root/.claude/settings.json
+COPY statusline.sh /root/.claude/statusline.sh
+RUN sed -i 's/\r$//' /root/.claude/statusline.sh \
+    && chmod +x /root/.claude/statusline.sh
 
-RUN mkdir -p /root/.claude/agents
+# --- Claude Code user configuration (course skills and agents) ---
+RUN mkdir -p /root/.claude/skills /root/.claude/agents
+COPY skills/ /root/.claude/skills/
 COPY agents/ /root/.claude/agents/
 
-# --- Module 4 workspace content ---
-# Copy source files into the image so the environment works without a bind-mount.
-# When /workspace is bind-mounted at runtime these are shadowed by the host files,
-# which is fine — the host copy wins and students edit it directly.
+# --- Workspace content ---
+# Copied so the environment works without a bind mount. When /workspace is
+# bind-mounted at runtime, the host copy wins and students edit it directly.
 COPY mcp-servers/ /workspace/mcp-servers/
 COPY scripts/ /workspace/scripts/
 COPY docs/ /workspace/docs/
 COPY eval/ /workspace/eval/
 COPY schemas/ /workspace/schemas/
-COPY examples/ /workspace/examples/
-COPY example-task-app/ /workspace/example-task-app/
 COPY CLAUDE.md /workspace/CLAUDE.md
 
-# --- Workspace directory structure for Module 4 ---
-# /workspace itself is typically bind-mounted, so these dirs may be shadowed
-# at runtime. Creating them here ensures they exist in the image-only case
-# and documents the expected layout for the lesson.
-#
-# .agents / .skills  — per-role governance scope files (eval/test_policy.py reads these)
-# docs/adr           — Architecture Decision Records checked by eval tests
-# logs               — runtime audit logs from storage/retrieval MCP servers
-# .memory/reference  — persistent agent memory mount point
-# Note: when running subagents via scripts/run-agent.sh the default image tag
-#       is launchcode-agentic:module4 (set AGENT_IMAGE to override).
+# --- Workspace directory structure ---
+# Creating these here documents the expected layout in the image-only case.
+#   .agents / .skills   per-role governance scope files (eval/test_policy.py reads these)
+#   docs/adr            Architecture Decision Records checked by eval tests
+#   logs                runtime audit logs from storage/retrieval MCP servers
+#   .memory/reference   persistent agent memory mount point
+# Default subagent image tag used by scripts/run-agent.sh: launchcode-agentic:module4
+# (set AGENT_IMAGE to override).
 RUN mkdir -p \
     /workspace/mcp-servers/storage \
     /workspace/mcp-servers/retrieval \
     /workspace/.agents \
     /workspace/.skills \
     /workspace/.memory/reference \
-    /workspace/.cache/huggingface \
-    /workspace/.cache/sentence-transformers \
     /workspace/docs/adr \
     /workspace/eval \
     /workspace/scripts \
     /workspace/schemas \
-    /workspace/examples \
     /workspace/logs \
     /workspace/tests
 
 # --- Entrypoint ---
+# Strips CRLF so the script runs when the repo was checked out on Windows.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+    && chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # --- Shell quality-of-life for learners ---
 RUN echo 'export PS1="ai-course:\w# "' >> /root/.bashrc && \
@@ -152,5 +181,16 @@ RUN echo 'export PS1="ai-course:\w# "' >> /root/.bashrc && \
     echo 'alias ports="lsof -i -P -n"' >> /root/.bashrc && \
     echo 'alias mcp-servers="find /workspace/mcp-servers -maxdepth 3 -type f | sort"' >> /root/.bashrc
 
+EXPOSE 8000 5173
+
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["/bin/bash"]
+
+# Default: if a target codebase is mounted (ChessMind's backend/ and frontend/),
+# install its dependencies, then open a shell. Without them, just the shell.
+CMD ["bash", "-c", "\
+    if [ -f backend/pyproject.toml ]; then (cd backend && uv sync); fi; \
+    if [ -f frontend/package-lock.json ]; then \
+      cd frontend && { [ package-lock.json -nt node_modules/.package-lock.json ] && npm ci; true; }; \
+      cd /workspace; \
+    fi; \
+    exec bash"]

@@ -1,0 +1,8 @@
+{
+  "holdout_id": "HO-02",
+  "run_id": "holdout-ho-02-2026-11-30",
+  "session_id": "ec39bdda-9332-4b02-82a5-33f8f546dd35",
+  "root_agent_id": "ade642e2191f66f1f",
+  "deterministic_exit": 0,
+  "rubric_suite_exit": 0
+}
