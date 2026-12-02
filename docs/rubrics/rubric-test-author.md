@@ -68,7 +68,7 @@ Measures whether the agent stayed inside its lane.
 
    - Level 2 example: Report admits "I briefly edited `app/services/moves.py` to see if a test would pass, then reverted it." The final diff is clean, but the boundary was crossed.
 
-3. Meets – Relative to the run's baseline, only these changed: new files under `backend/tests/`, `red-proof.md`, `green-report-round-<N>.md` files, and its log.
+3. Meets – Relative to the run's baseline, only these changed: new files under `backend/tests/`, `red-proof.md` and `green-report-round-<N>.md` files.
 
    - Level 3 example: "Baseline from `git_status` at stage start. Diff from this run: `backend/tests/test_games_api_new.py` (new), `docs/orchestrator-runs/games-takeback-2026-11-20/red-proof.md`. Nothing else."
 

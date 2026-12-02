@@ -154,7 +154,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: tester
 
-**Version:** v1.3.0  
+**Version:** v1.4.0  
 **Defined in:** `.claude/agents/backend-tester.md` (coursetools role `tester`)
 
 ### MCP server and operation access
@@ -168,7 +168,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 | delete_entry    | storage     | NO      | Least privilege: no pipeline job removes stored entries; left to humans                                                                                                                                                                       |
 | retrieve        | retrieval   | NO      | Least privilege: tests derive from the spec and testing standards, not from lessons                                                                                                                                                           |
 | file_read       | coursetools | YES     | Reads the spec, code and testing standards                                                                                                                                                                                                    |
-| file_write      | coursetools | YES     | Writes new tests and its reports only: `backend/tests/**` (`untracked`), `red-proof.md` (`write`), `green-report-round-*.md` (`create`), `docs/iteration-log-test-author.md` (`write`)                                                        |
+| file_write      | coursetools | YES     | Writes new tests and its reports only: `backend/tests/**` (`untracked`), `red-proof.md` (`write`), `green-report-round-*.md` (`create`)                                                                                                       |
 | git_status      | coursetools | YES     | Confirms that only new test files were added                                                                                                                                                                                                  |
 | test_runner     | coursetools | YES     | Proves red before the build and green after it: `uv run pytest`, plus `npm run build` (`suite: "build"`) when frontend files changed; for a `package.json` path it also runs `npm install`, and `npm test` by default. No lint (decision-009) |
 | file_sha256     | coursetools | YES     | Records the sha256 of each new test file in `red-proof.md` and re-hashes them for G2, so test code is not pasted into reports                                                                                                                 |
@@ -197,27 +197,27 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: implementer
 
-**Version:** v1.2.0  
+**Version:** v1.3.0  
 **Defined in:** `.claude/agents/endpoint-builder.md` (coursetools role `implementer`)
 
 ### MCP server and operation access
 
-| Operation       | Server      | Granted | Justification / Denial reason                                                                                                                                                    |
-|-----------------|-------------|---------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| write_entry     | storage     | YES     | Implementer records one lesson per run (`proj-lessons`, `entry_type: lesson`, `internal` or `public`, `calling_role: implementer`)                                               |
-| read_entry      | storage     | NO      | Least privilege: the duplicate check needs only titles from `list_entries`; lessons reach the build through the spec                                                             |
-| list_entries    | storage     | YES     | Implementer checks for a duplicate lesson before writing                                                                                                                         |
-| update_entry    | storage     | NO      | Least privilege: the job records new lessons and never edits them (append-only)                                                                                                  |
-| delete_entry    | storage     | NO      | Least privilege: the job records new lessons and never removes them (append-only)                                                                                                |
-| retrieve        | retrieval   | NO      | Least privilege: prior lessons reach the build through the planner's spec                                                                                                        |
-| file_read       | coursetools | YES     | Reads the spec, red tests and existing code                                                                                                                                      |
-| file_write      | coursetools | YES     | Creates new production files only: `backend/app/api/**` and `backend/app/services/**` (`untracked`), `implementer-log.md` and `docs/iteration-log-endpoint-builder.md` (`write`) |
-| codebase_search | coursetools | YES     | Finds the code the new endpoint plugs into                                                                                                                                       |
-| git_status      | coursetools | YES     | Confirms that no tracked file was modified                                                                                                                                       |
-| file_sha256     | coursetools | NO      | Least privilege: building new files needs no file hashing                                                                                                                        |
-| test_runner     | coursetools | NO      | Least privilege: test results come only from the tester; the implementer claims none                                                                                             |
-| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                                                                                  |
-| Edit            | built-in    | NO      | Least privilege: the job creates new files only and never modifies existing ones                                                                                                 |
+| Operation       | Server      | Granted | Justification / Denial reason                                                                                                       |
+|-----------------|-------------|---------|-------------------------------------------------------------------------------------------------------------------------------------|
+| write_entry     | storage     | YES     | Implementer records one lesson per run (`proj-lessons`, `entry_type: lesson`, `internal` or `public`, `calling_role: implementer`)  |
+| read_entry      | storage     | NO      | Least privilege: the duplicate check needs only titles from `list_entries`; lessons reach the build through the spec                |
+| list_entries    | storage     | YES     | Implementer checks for a duplicate lesson before writing                                                                            |
+| update_entry    | storage     | NO      | Least privilege: the job records new lessons and never edits them (append-only)                                                     |
+| delete_entry    | storage     | NO      | Least privilege: the job records new lessons and never removes them (append-only)                                                   |
+| retrieve        | retrieval   | NO      | Least privilege: prior lessons reach the build through the planner's spec                                                           |
+| file_read       | coursetools | YES     | Reads the spec, red tests and existing code                                                                                         |
+| file_write      | coursetools | YES     | Creates new production files only: `backend/app/api/**` and `backend/app/services/**` (`untracked`), `implementer-log.md` (`write`) |
+| codebase_search | coursetools | YES     | Finds the code the new endpoint plugs into                                                                                          |
+| git_status      | coursetools | YES     | Confirms that no tracked file was modified                                                                                          |
+| file_sha256     | coursetools | NO      | Least privilege: building new files needs no file hashing                                                                           |
+| test_runner     | coursetools | NO      | Least privilege: test results come only from the tester; the implementer claims none                                                |
+| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                                     |
+| Edit            | built-in    | NO      | Least privilege: the job creates new files only and never modifies existing ones                                                    |
 
 ### Skill activation scope
 
@@ -283,7 +283,9 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Container permissions (all roles)
 
-All agents run in the same development container (`docker-compose.yml`): the workspace is mounted read-write at `/workspace`, `.memory/knowledge` and `.memory/reference` are overlaid read-only, and outbound traffic goes through a filtering proxy. Per-role containers are not in use; role separation comes from the coursetools write scopes. CI containers mount the workspace read-only.
+By default all agents run in the same development container (`docker-compose.yml`): the workspace is mounted read-write at `/workspace`, `.memory/knowledge` and `.memory/reference` are overlaid read-only, and outbound traffic goes through a filtering proxy. Role separation there comes from the coursetools write scopes.
+
+`scripts/run-agent.sh` and `scripts/run-agent.ps1` can instead launch one pipeline role per container. Each mounts the repository read-only, mounts only the directories in that role's write scope read-write (`docs/orchestrator-runs/` for every role; plus `backend/tests/` for the tester, and `backend/app/api/` and `backend/app/services/` for the implementer), mounts the two audit logs, and sends egress through the proxy. The planner, implementer and reviewer share the harness container's network so they can reach storage and retrieval on 127.0.0.1; the orchestrator and tester get no route to those servers. The scripts refuse any other role. CI containers mount the workspace read-only.
 
 ## Non-pipeline agents
 
@@ -336,11 +338,10 @@ Open issues found while writing this version. Each needs a human decision or a f
 - **Bash bypasses the memory policy.** The hook sees only MCP tool calls. Any agent with Bash (all non-pipeline agents, and the main session) can reach the storage and retrieval HTTP endpoints on 127.0.0.1 directly (`NO_PROXY` exempts loopback), skipping the `project_id`, ceiling and `calling_role` checks. The retrieval server itself serves `confidential` and `secret` ceilings.
 - **`test_runner` is an indirect shell.** See Enforcement layers. Code run through it is not bound by the coursetools memory-path refusal.
 - **Storage and retrieval servers trust the caller.** No authentication, no per-role allow-list, self-reported `calling_role`, and no audit log on the retrieval server. The hook does not check `update_entry`, `delete_entry`, `list_entries` or `read_entry` beyond `project_id`.
-- **Iteration-log scopes point at missing paths.** The tester and implementer scopes allow `docs/iteration-log-test-author.md` and `docs/iteration-log-endpoint-builder.md`; the real log lives at `docs/iteration-logs/iteration-log-test-author.md`, outside the tester's scope.
 - **Eval `write_scopes` check ignores mode.** `check_write_scopes` matches paths against patterns but never checks `create` or `untracked`, so an edit to a tracked file under `backend/tests/**` is not caught by the eval; only the tool server enforces the mode (calibration log, Remaining gaps).
 - **CI path filters miss some controls.** The governed and touches-policy filters in `ci.yml` do not cover root `settings.json`, `docker-compose.yml`, `tinyproxy.conf` or `filter`.
 - **position-builder scope mismatch.** Its description names `backend/tests/fixtures/scenarios.json`; its body says write only `positions.json`.
 - **Instruction-only rules.** Freezing `red-proof.md` and its test files after G1, writing only to the current run directory, and the non-pipeline agents' write limits are not enforced by any tool.
 - **Code default drift.** `DEFAULT_ALLOWLIST` in `mcp/tools_server.py` (used only if `mcp/roles.allowlist.json` is missing) has no `file_sha256` entry, so the tester would lose it.
-- **Course-template leftovers.** `mcp-servers/` (sample servers with a project-manager allow-list, not registered in `.mcp.json`), and `scripts/run-agent.sh` (course roles, no planner) still describe the old layout.
+- **Course-template leftovers.** `mcp-servers/` (sample servers with a project-manager allow-list, not registered in `.mcp.json`) still describes the old layout.
 - **Lint conflict.** Decision-009 removed lint from the pipeline, but `.memory/knowledge/coding-standards.md` and `testing-standards.md` still require `ruff check`. A human must update the knowledge standards.

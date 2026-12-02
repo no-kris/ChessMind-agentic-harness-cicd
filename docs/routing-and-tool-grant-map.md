@@ -20,7 +20,7 @@ Sources: the five agent files in `.claude/agents/`, `.mcp.json`,
 |---------------|-----------|-------------|------------|--------|
 | Orchestrator | `orchestrator.md` | `coursetools_orchestrator` | Human | `docs/orchestrator-runs/<run-id>/log.md` only |
 | Planner | `planner.md` | `coursetools_planner`, `retrieval`, `storage` (read-only) | Orchestrator (first) | `docs/orchestrator-runs/<run-id>/spec.md` only |
-| Tester | `backend-tester.md` | `coursetools_tester` | Orchestrator (twice: red, green) | New files under `backend/tests/`, `red-proof.md`, `green-report-round-<N>.md`, its log |
+| Tester | `backend-tester.md` | `coursetools_tester` | Orchestrator (twice: red, green) | New files under `backend/tests/`, `red-proof.md`, `green-report-round-<N>.md` |
 | Implementer | `endpoint-builder.md` | `coursetools_implementer`, `storage` (append-only) | Orchestrator (after G1) | New files under `backend/app/api/**`, new modules under `backend/app/services/`, `docs/orchestrator-runs/<run-id>/implementer-log.md`, append-only `proj-lessons` storage entry |
 | Reviewer | `reviewer.md` | `coursetools_reviewer`, `retrieval` | Orchestrator (after G2) | `docs/orchestrator-runs/<run-id>/review.md` only |
 
@@ -193,9 +193,8 @@ Modes:
 | Tester | `backend/tests/**` | untracked |
 | | `<run>/red-proof.md` | write |
 | | `<run>/green-report-round-*.md` | create |
-| | `docs/iteration-log-test-author.md` (its log) | write |
 | Implementer | `backend/app/api/**`, `backend/app/services/**` | untracked |
-| | `<run>/implementer-log.md`, `docs/iteration-log-endpoint-builder.md` (standalone) | write |
+| | `<run>/implementer-log.md` | write |
 | Reviewer | `<run>/review.md` | write |
 
 Still instructions only:

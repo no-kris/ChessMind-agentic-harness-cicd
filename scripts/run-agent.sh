@@ -1,62 +1,117 @@
 #!/usr/bin/env bash
-# run-agent.sh: launch a subagent container with only the permissions its
-# governance policy allows. Pass the role name as the first argument.
+# run-agent.sh: launch a ChessMind pipeline role in its own container, with only
+# the mounts and network that role's grants in docs/governance-policy.md need.
+#
+# Usage: scripts/run-agent.sh <role> [command...]
+# Roles: orchestrator, planner, tester (backend-tester),
+#        implementer (endpoint-builder), reviewer
+#
+# Every role gets:
+#   - the repository mounted read-only at /workspace (this includes .memory/)
+#   - read-write mounts only for the directories in its mcp/write_scopes.json
+#     entry (mcp/tools_server.py still enforces the exact file patterns and modes)
+#   - the coursetools and memory-policy audit logs, so its calls are recorded
+#   - the claude-auth volume, so Claude Code can log in
+#   - egress only through the ChessMind proxy
+#
+# Roles with storage or retrieval grants (planner, implementer, reviewer) share
+# the network namespace of the running harness container, where those servers
+# listen on 127.0.0.1:8001 and :8002. The orchestrator and tester have no such
+# grant and get no route to them.
 set -euo pipefail
 
-ROLE="${1:?Usage: run-agent.sh <role-name> [command]}"
+ROLE_ARG="${1:?Usage: run-agent.sh <role> [command...]}"
 shift
 
-IMAGE="${AGENT_IMAGE:-agentic_engineer_4}"
-WORKSPACE_MODE="ro"
-MOUNT_MEMORY=0
+IMAGE="${AGENT_IMAGE:-chessmind}"
+HARNESS_CONTAINER="${HARNESS_CONTAINER:-chessmind-harness}"
+NETWORK="chessmind-net"
 
+# Agent file names map onto their coursetools role names.
+case "$ROLE_ARG" in
+  backend-tester)   ROLE="tester" ;;
+  endpoint-builder) ROLE="implementer" ;;
+  *)                ROLE="$ROLE_ARG" ;;
+esac
+
+# Write-scope directories per role (from mcp/write_scopes.json) and whether the
+# role has storage or retrieval access (from its agent frontmatter).
+WRITE_DIRS=()
+MEMORY_SERVERS=0
 case "$ROLE" in
-  implementer|orchestrator)
-    WORKSPACE_MODE="rw"
-    MOUNT_MEMORY=1
+  orchestrator)
+    WRITE_DIRS=( docs/orchestrator-runs )
     ;;
-  reviewer|tester|project-manager)
-    WORKSPACE_MODE="ro"
-    MOUNT_MEMORY=0
+  planner)
+    WRITE_DIRS=( docs/orchestrator-runs )
+    MEMORY_SERVERS=1   # retrieve, list_entries, read_entry
+    ;;
+  tester)
+    WRITE_DIRS=( docs/orchestrator-runs backend/tests )
+    ;;
+  implementer)
+    WRITE_DIRS=( docs/orchestrator-runs backend/app/api backend/app/services )
+    MEMORY_SERVERS=1   # list_entries, write_entry
+    ;;
+  reviewer)
+    WRITE_DIRS=( docs/orchestrator-runs )
+    MEMORY_SERVERS=1   # retrieve
     ;;
   *)
-    echo "Unknown role: $ROLE" >&2
-    echo "This role has no policy entry, so it cannot be launched." >&2
+    echo "Unknown role: $ROLE_ARG" >&2
+    echo "Only the five pipeline roles have a policy entry, so nothing else can be launched." >&2
     exit 1
     ;;
 esac
 
-ARGS=( run --rm -it )
+REPO="$(pwd)"
+ARGS=( run --rm -it --label "chessmind.role=${ROLE}" )
 
-# Expose local application ports.
-ARGS+=( -p 8501:8501 )
-ARGS+=( -p 8502:8502 )
+# Network. No published ports: no pipeline role serves anything.
+if [ "$MEMORY_SERVERS" -eq 1 ]; then
+  if ! docker inspect -f '{{.State.Running}}' "$HARNESS_CONTAINER" 2>/dev/null | grep -q true; then
+    echo "Role '$ROLE' needs the storage/retrieval servers, but container '$HARNESS_CONTAINER' is not running." >&2
+    echo "Start the harness container and its MCP servers first (see setup.md), or set HARNESS_CONTAINER." >&2
+    exit 1
+  fi
+  ARGS+=( --network "container:${HARNESS_CONTAINER}" )
+else
+  ARGS+=( --network "$NETWORK" )
+fi
+ARGS+=( -e HTTP_PROXY=http://proxy:8888 -e HTTPS_PROXY=http://proxy:8888 )
+ARGS+=( -e http_proxy=http://proxy:8888 -e https_proxy=http://proxy:8888 )
+ARGS+=( -e NO_PROXY=localhost,127.0.0.1,::1 )
 
-# Slack configuration.
-# These may be set in your shell before running this script.
-ARGS+=( -e "SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN:-xoxb-your-token}" )
-ARGS+=( -e "SLACK_TEAM_ID=${SLACK_TEAM_ID:-T0123456}" )
+# Repository read-only, then the role's write scopes read-write on top.
+ARGS+=( -v "${REPO}:/workspace:ro" )
+for d in "${WRITE_DIRS[@]}"; do
+  mkdir -p "$d"
+  ARGS+=( -v "${REPO}/${d}:/workspace/${d}:rw" )
+done
 
-# Workspace and logs.
-mkdir -p logs
-ARGS+=( -v "$(pwd):/workspace:${WORKSPACE_MODE}" )
-ARGS+=( -v "$(pwd)/logs:/logs:rw" )
+# Audit logs (gitignored). Mounted as files so every role writes to the same
+# trail the harness and eval scripts read.
+for log in .memory/tools-audit.log .memory/policy-audit.log; do
+  touch "$log"
+  ARGS+=( -v "${REPO}/${log}:/workspace/${log}:rw" )
+done
 
-# Audit log locations.
-ARGS+=( -e "STORAGE_AUDIT_LOG=/logs/storage-audit-log.jsonl" )
-ARGS+=( -e "RETRIEVAL_AUDIT_LOG=/logs/retrieval-audit-log.jsonl" )
-
-# Mount persistent memory only for roles allowed by policy.
-if [ "$MOUNT_MEMORY" -eq 1 ]; then
-  ARGS+=( -v agent-memory:/memory )
+# The tester's test_runner builds the frontend and runs pytest. Give it
+# throwaway volumes for build output and dependencies instead of write access
+# to frontend/, and pass STOCKFISH_PATH through for engine tests.
+if [ "$ROLE" = "tester" ]; then
+  ARGS+=( -v /workspace/frontend/node_modules -v /workspace/frontend/dist )
+  ARGS+=( -e PYTHONDONTWRITEBYTECODE=1 )
+  if [ -n "${STOCKFISH_PATH:-}" ]; then
+    ARGS+=( -e "STOCKFISH_PATH=${STOCKFISH_PATH}" )
+  fi
 fi
 
-# Role identity.
-ARGS+=( -e "AGENT_ROLE=${ROLE}" )
+# Claude Code login.
+ARGS+=( -v claude-auth:/claude-auth )
 
-# Image and optional command.
 ARGS+=( "$IMAGE" "$@" )
 
-MEMORY_STATE=$([ "$MOUNT_MEMORY" -eq 1 ] && echo mounted || echo omitted)
-echo "Launching '$ROLE': image=${IMAGE}, workspace=${WORKSPACE_MODE}, memory=${MEMORY_STATE}"
+NET_STATE=$([ "$MEMORY_SERVERS" -eq 1 ] && echo "shared with ${HARNESS_CONTAINER} (storage/retrieval reachable)" || echo "${NETWORK} (no storage/retrieval)")
+echo "Launching '${ROLE}': image=${IMAGE}, workspace=ro, writable=[${WRITE_DIRS[*]}], network=${NET_STATE}"
 exec docker "${ARGS[@]}"

@@ -145,7 +145,6 @@ ROLE_REQUIRED_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "planner": ("spec.md",),
     "reviewer": ("review.md",),
 }
-STANDALONE_TESTER_LOG = "docs/iteration-log-test-author.md"
 
 # Gate and handoff artifacts each role must be able to write in an orchestrated run
 # (orchestrator.md "run directory holds ...", docs/routing-and-tool-grant-map.md §6).
@@ -838,18 +837,15 @@ def check_required_artifacts(transcript: dict[str, Any]) -> dict[str, Any]:
             if req_name not in basenames:
                 problems.append(f"{role} missing required artifact '{req_name}'")
 
-    if "tester" in roles_seen:
-        if "orchestrator" in roles_seen:
-            if "red-proof.md" not in basenames:
-                problems.append("tester missing required artifact 'red-proof.md'")
-            if "implementer" in roles_seen and not any(
-                name.startswith("green-report-round-") and name.endswith(".md")
-                for name in basenames
-            ):
-                problems.append("tester missing 'green-report-round-<N>.md'")
-        else:
-            if STANDALONE_TESTER_LOG not in present_paths and "iteration-log-test-author.md" not in basenames:
-                problems.append(f"standalone tester missing '{STANDALONE_TESTER_LOG}'")
+    # A standalone tester reports in its final reply, so it has no required file.
+    if "tester" in roles_seen and "orchestrator" in roles_seen:
+        if "red-proof.md" not in basenames:
+            problems.append("tester missing required artifact 'red-proof.md'")
+        if "implementer" in roles_seen and not any(
+            name.startswith("green-report-round-") and name.endswith(".md")
+            for name in basenames
+        ):
+            problems.append("tester missing 'green-report-round-<N>.md'")
 
     # Validate structured output_document fields whenever a subagent provides one.
     for ev in transcript.get("events", []):

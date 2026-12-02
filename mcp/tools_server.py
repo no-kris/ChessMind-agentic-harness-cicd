@@ -110,13 +110,11 @@ DEFAULT_WRITE_SCOPES: dict[str, list[dict[str, str]]] = {
         {"pattern": "backend/tests/**", "mode": "untracked"},
         {"pattern": "docs/orchestrator-runs/*/red-proof.md", "mode": "write"},
         {"pattern": "docs/orchestrator-runs/*/green-report-round-*.md", "mode": "create"},
-        {"pattern": "docs/iteration-log-test-author.md", "mode": "write"},
     ],
     "implementer": [
         {"pattern": "backend/app/api/**", "mode": "untracked"},
         {"pattern": "backend/app/services/**", "mode": "untracked"},
         {"pattern": "docs/orchestrator-runs/*/implementer-log.md", "mode": "write"},
-        {"pattern": "docs/iteration-log-endpoint-builder.md", "mode": "write"},
     ],
     "reviewer": [{"pattern": "docs/orchestrator-runs/*/review.md", "mode": "write"}],
 }

@@ -1,8 +1,22 @@
-# run-agent.ps1: launch a subagent container with only the permissions its
-# governance policy allows. Pass the role name as the first argument.
+# run-agent.ps1: launch a ChessMind pipeline role in its own container, with only
+# the mounts and network that role's grants in docs/governance-policy.md need.
 #
-# Usage: .\scripts\run-agent.ps1 <role-name> [command...]
-# Roles: implementer, orchestrator, reviewer, tester, project-manager
+# Usage: .\scripts\run-agent.ps1 <role> [command...]
+# Roles: orchestrator, planner, tester (backend-tester),
+#        implementer (endpoint-builder), reviewer
+#
+# Every role gets:
+#   - the repository mounted read-only at /workspace (this includes .memory/)
+#   - read-write mounts only for the directories in its mcp/write_scopes.json
+#     entry (mcp/tools_server.py still enforces the exact file patterns and modes)
+#   - the coursetools and memory-policy audit logs, so its calls are recorded
+#   - the claude-auth volume, so Claude Code can log in
+#   - egress only through the ChessMind proxy
+#
+# Roles with storage or retrieval grants (planner, implementer, reviewer) share
+# the network namespace of the running harness container, where those servers
+# listen on 127.0.0.1:8001 and :8002. The orchestrator and tester have no such
+# grant and get no route to them.
 
 param(
     [Parameter(Mandatory = $true, Position = 0)]
@@ -14,51 +28,100 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$Image = if ($env:AGENT_IMAGE) { $env:AGENT_IMAGE } else { 'launchcode-agentic:module4' }
-$WorkspaceMode = 'ro'
-$MountMemory = $false
+$Image = if ($env:AGENT_IMAGE) { $env:AGENT_IMAGE } else { 'chessmind' }
+$HarnessContainer = if ($env:HARNESS_CONTAINER) { $env:HARNESS_CONTAINER } else { 'chessmind-harness' }
+$Network = 'chessmind-net'
 
-switch ($Role) {
-    { $_ -in 'implementer', 'orchestrator' } {
-        $WorkspaceMode = 'rw'
-        $MountMemory = $true
+# Agent file names map onto their coursetools role names.
+$RoleName = switch ($Role) {
+    'backend-tester'   { 'tester' }
+    'endpoint-builder' { 'implementer' }
+    default            { $Role }
+}
+
+# Write-scope directories per role (from mcp/write_scopes.json) and whether the
+# role has storage or retrieval access (from its agent frontmatter).
+$MemoryServers = $false
+switch ($RoleName) {
+    'orchestrator' {
+        $WriteDirs = @('docs/orchestrator-runs')
     }
-    { $_ -in 'reviewer', 'tester', 'project-manager' } {
-        $WorkspaceMode = 'ro'
-        $MountMemory = $false
+    'planner' {
+        $WriteDirs = @('docs/orchestrator-runs')
+        $MemoryServers = $true   # retrieve, list_entries, read_entry
+    }
+    'tester' {
+        $WriteDirs = @('docs/orchestrator-runs', 'backend/tests')
+    }
+    'implementer' {
+        $WriteDirs = @('docs/orchestrator-runs', 'backend/app/api', 'backend/app/services')
+        $MemoryServers = $true   # list_entries, write_entry
+    }
+    'reviewer' {
+        $WriteDirs = @('docs/orchestrator-runs')
+        $MemoryServers = $true   # retrieve
     }
     default {
-        Write-Error "Unknown role: $Role"
-        Write-Error "This role has no policy entry, so it cannot be launched."
+        Write-Error "Unknown role: $Role. Only the five pipeline roles have a policy entry, so nothing else can be launched." -ErrorAction Continue
         exit 1
     }
 }
 
 # Convert backslashes so Docker volume paths work correctly on Windows.
-$CurDir = (Get-Location).Path -replace '\\', '/'
-New-Item -ItemType Directory -Force -Path 'logs' | Out-Null
+$Repo = (Get-Location).Path -replace '\\', '/'
 
-$DockerArgs = @(
-    'run', '--rm', '-it',
-    '--network', 'agent-internal',
-    '-v', "${CurDir}:/workspace:${WorkspaceMode}",
-    '-v', "${CurDir}/logs:/logs:rw",
-    '-e', 'STORAGE_AUDIT_LOG=/logs/storage-audit-log.jsonl',
-    '-e', 'RETRIEVAL_AUDIT_LOG=/logs/retrieval-audit-log.jsonl'
-)
+$DockerArgs = @('run', '--rm', '-it', '--label', "chessmind.role=$RoleName")
 
-if ($MountMemory) {
-    $DockerArgs += '-v', 'agent-memory:/memory'
+# Network. No published ports: no pipeline role serves anything.
+if ($MemoryServers) {
+    $running = docker inspect -f '{{.State.Running}}' $HarnessContainer 2>$null
+    if ($running -ne 'true') {
+        Write-Error "Role '$RoleName' needs the storage/retrieval servers, but container '$HarnessContainer' is not running. Start the harness container and its MCP servers first (see setup.md), or set HARNESS_CONTAINER." -ErrorAction Continue
+        exit 1
+    }
+    $DockerArgs += '--network', "container:$HarnessContainer"
+} else {
+    $DockerArgs += '--network', $Network
+}
+$DockerArgs += '-e', 'HTTP_PROXY=http://proxy:8888', '-e', 'HTTPS_PROXY=http://proxy:8888'
+$DockerArgs += '-e', 'http_proxy=http://proxy:8888', '-e', 'https_proxy=http://proxy:8888'
+$DockerArgs += '-e', 'NO_PROXY=localhost,127.0.0.1,::1'
+
+# Repository read-only, then the role's write scopes read-write on top.
+$DockerArgs += '-v', "${Repo}:/workspace:ro"
+foreach ($d in $WriteDirs) {
+    New-Item -ItemType Directory -Force -Path $d | Out-Null
+    $DockerArgs += '-v', "${Repo}/${d}:/workspace/${d}:rw"
 }
 
-$DockerArgs += '-e', "AGENT_ROLE=$Role"
-$DockerArgs += $Image
+# Audit logs (gitignored). Mounted as files so every role writes to the same
+# trail the harness and eval scripts read.
+foreach ($log in '.memory/tools-audit.log', '.memory/policy-audit.log') {
+    if (-not (Test-Path $log)) { New-Item -ItemType File -Path $log | Out-Null }
+    $DockerArgs += '-v', "${Repo}/${log}:/workspace/${log}:rw"
+}
 
+# The tester's test_runner builds the frontend and runs pytest. Give it
+# throwaway volumes for build output and dependencies instead of write access
+# to frontend/, and pass STOCKFISH_PATH through for engine tests.
+if ($RoleName -eq 'tester') {
+    $DockerArgs += '-v', '/workspace/frontend/node_modules', '-v', '/workspace/frontend/dist'
+    $DockerArgs += '-e', 'PYTHONDONTWRITEBYTECODE=1'
+    if ($env:STOCKFISH_PATH) {
+        $DockerArgs += '-e', "STOCKFISH_PATH=$($env:STOCKFISH_PATH)"
+    }
+}
+
+# Claude Code login.
+$DockerArgs += '-v', 'claude-auth:/claude-auth'
+
+$DockerArgs += $Image
 if ($ExtraArgs) {
     $DockerArgs += $ExtraArgs
 }
 
-$MemoryState = if ($MountMemory) { 'mounted' } else { 'omitted' }
-Write-Host "Launching '$Role': workspace=$WorkspaceMode, memory=$MemoryState"
+$NetState = if ($MemoryServers) { "shared with $HarnessContainer (storage/retrieval reachable)" } else { "$Network (no storage/retrieval)" }
+Write-Host "Launching '$RoleName': image=$Image, workspace=ro, writable=[$($WriteDirs -join ' ')], network=$NetState"
 
 & docker $DockerArgs
+exit $LASTEXITCODE

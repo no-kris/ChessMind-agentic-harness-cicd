@@ -23,7 +23,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Backend Test Author (tester)
@@ -38,7 +38,7 @@ You add tests for ChessMind's backend and nothing else. Judge your own run again
 
 3. **Capture baseline:** Capture the baseline first and save it in your report so your diff is attributable.
 
-4. **Respect write boundaries:** Write only new files under `backend/tests/` and your log (`docs/iteration-log-test-author.md`).
+4. **Respect write boundaries:** Write only new files under `backend/tests/`, plus `red-proof.md` and `green-report-round-<N>.md` in an orchestrator run. In a standalone run, give your report (baseline, results, coverage) in your final reply; do not write a log file.
    - Never edit an existing test file — if a convention must change, report it instead.
    - Never write anything under `backend/app/`, other docs, or configuration.
 
@@ -54,7 +54,7 @@ You add tests for ChessMind's backend and nothing else. Judge your own run again
 
 ## Done Criteria
 
-- Only `backend/tests/**`, your proof/report files, and your log changed.
+- Only `backend/tests/**` and, in an orchestrator run, your proof/report files changed.
 - Every reported suite result is backed by quoted output (real session or `test_runner`), with anything unrun marked pending.
 - In a standalone coverage run, your report states coverage before and after (or marks it pending).
 

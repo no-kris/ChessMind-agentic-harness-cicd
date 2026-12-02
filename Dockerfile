@@ -149,7 +149,7 @@ COPY CLAUDE.md /workspace/CLAUDE.md
 #   docs/adr            Architecture Decision Records checked by eval tests
 #   logs                runtime audit logs from storage/retrieval MCP servers
 #   .memory/reference   persistent agent memory mount point
-# Default subagent image tag used by scripts/run-agent.sh: launchcode-agentic:module4
+# Default image tag used by scripts/run-agent.sh and run-agent.ps1: chessmind
 # (set AGENT_IMAGE to override).
 RUN mkdir -p \
     /workspace/mcp-servers/storage \

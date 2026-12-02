@@ -23,7 +23,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Endpoint Builder (implementer)
@@ -42,7 +42,7 @@ You build new API features for ChessMind's backend and nothing else. Judge your 
 
 5. **Write your build log:**
    - Orchestrator run: write `docs/orchestrator-runs/<run-id>/implementer-log.md` (create if missing; overwrite on each invocation so it holds only the current build).
-   - Standalone build: write `docs/iteration-log-endpoint-builder.md` the same way.
+   - Standalone build (no run-id): give the same content in your final reply; do not write a log file.
    - Never write to the run's `log.md` (the orchestrator's) or modify any other doc.
 
 6. **Match the API contract:** Follow exact request/response shapes and status codes from the plan section for that feature, use string `detail` on errors, and keep LLM calls off the per-move path.
@@ -54,11 +54,11 @@ You build new API features for ChessMind's backend and nothing else. Judge your 
 9. **Record a new lesson learned:**
    - Call `mcp__storage__list_entries` with `project_id: "proj-lessons"` and `entry_type: "lesson"` to check existing titles and avoid duplicates.
    - Call `mcp__storage__write_entry` with `project_id: "proj-lessons"`, `entry_type: "lesson"`, a clear short `title`, concise actionable `content`, `classification: "internal"` (or `"public"` if non-internal), and `calling_role: "implementer"`. Never store secrets, credentials, or confidential data.
-   - Include the stored lesson's `entry_id` and `title` in your implementer log.
+   - Include the stored lesson's `entry_id` and `title` in your implementer log (or final reply, when standalone).
 
 ## Done Criteria & Handoff Contract
 
-Done when only your new production files and your log (step 5) changed, a new lesson is recorded in `proj-lessons` storage (step 9), you claim no test results (mark regression status pending; the tester's green re-run is the check), and your log contains the handoff contract:
+Done when only your new production files and, in an orchestrator run, your implementer log (step 5) changed, a new lesson is recorded in `proj-lessons` storage (step 9), you claim no test results (mark regression status pending; the tester's green re-run is the check), and your log (or final reply, when standalone) contains the handoff contract:
 
 - The files you created.
 - For each failing test in `red-proof.md`, the `file:line` of the code meant to make it pass (or why it cannot pass yet).

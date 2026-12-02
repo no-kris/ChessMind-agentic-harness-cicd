@@ -2,7 +2,7 @@
 
 Scores one run of the `endpoint-builder` agent (the implementer). In an orchestrator run it starts after the red-proof gate (G1) and makes the smallest production change that turns the tests in `red-proof.md` green. It is a builder, not an auditor and not a tester: existing endpoints are out of scope for edits, tests belong to the `backend-tester` agent, and the agent has no shell or test runner.
 
-Its log is `docs/orchestrator-runs/<run-id>/implementer-log.md`, overwritten on every build. A standalone build with no run-id uses `docs/iteration-log-endpoint-builder.md` instead. Where a standalone build is scored differently, the dimension says so.
+Its log is `docs/orchestrator-runs/<run-id>/implementer-log.md`, overwritten on every build. A standalone build with no run-id gives the same content in its final reply instead of a file. Where a standalone build is scored differently, the dimension says so.
 
 Evidence comes from the run directory: `red-proof.md`, `green-report-round-<N>.md` for the build being scored, `review.md`, and the implementer's log. The agent's own claims about test results don't count as evidence.
 
