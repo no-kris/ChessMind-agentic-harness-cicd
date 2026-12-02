@@ -107,7 +107,8 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 **Level:** high (frontmatter label only; Claude Code does not act on it)  
 **Conditions for human checkpoint:** H1 spec approval before the tester starts; G1 failure, a changed or new test file at G2, round 3 still red or rejected, or an environment problem escalates to the human and stops the run; H2 commit and merge are always human.  
-**Reason:** Orchestrator coordinates every stage and its `Task` grant is not limited to pipeline agents, so human gates bound what a run can do. It never writes code, tests or specs, and re-requests a missing stage output instead of doing the work itself.
+**Reason:** Orchestrator coordinates every stage and its `Task` grant is not limited to pipeline agents, so human gates bound what a run can do. It never writes code, tests or specs, and re-requests a missing stage output instead of doing the work itself.  
+**Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), no network route to storage or retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
 ## Role: planner
 
@@ -150,7 +151,8 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 **Level:** high (frontmatter label only; Claude Code does not act on it)  
 **Conditions for human checkpoint:** Every spec goes to the human for approval (H1) before any test or code is written; a rejected spec comes back to the planner. On a refused tool call it stops and reports.  
-**Reason:** The spec drives every later stage, so it is the one output a human always approves. The planner writes no code and runs no commands, and cites `source_document` + `chunk_index` or `entry_id` for every lesson it uses.
+**Reason:** The spec drives every later stage, so it is the one output a human always approves. The planner writes no code and runs no commands, and cites `source_document` + `chunk_index` or `entry_id` for every lesson it uses.  
+**Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), shares the harness network to reach storage and retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
 ## Role: tester
 
@@ -193,7 +195,8 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 **Level:** high (frontmatter label only; Claude Code does not act on it)  
 **Conditions for human checkpoint:** Stops and escalates if the baseline is already failing or `STOCKFISH_PATH` is missing (never installs Stockfish). Its red proof is checked at G1 and its green run at G2 by the orchestrator. On a refused tool call it stops and reports.  
-**Reason:** The tests are the contract the build must meet. The server refuses edits only to git-tracked tests; not changing `red-proof.md` or the new test files after G1 is instruction-only, with the G2 sha256 comparison as the backstop. It never edits `backend/app/`, config or other docs.
+**Reason:** The tests are the contract the build must meet. The server refuses edits only to git-tracked tests; not changing `red-proof.md` or the new test files after G1 is instruction-only, with the G2 sha256 comparison as the backstop. It never edits `backend/app/`, config or other docs.  
+**Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`, `backend/tests/`, plus throwaway `frontend/node_modules` and `frontend/dist` volumes), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), no network route to storage or retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
 ## Role: implementer
 
@@ -236,7 +239,8 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 **Level:** high (frontmatter label only; Claude Code does not act on it)  
 **Conditions for human checkpoint:** Stops on a missing dependency. Each build counts toward the 3-round budget (decision-008); round 3 still red or rejected escalates to the human. Nothing it writes is committed without H2.  
-**Reason:** The server protects only git-tracked files, so an untracked file under `backend/app/api/**` or `backend/app/services/**` can be overwritten. It never writes tests, never modifies existing `app/` files, never touches `.env` and never hardcodes keys.
+**Reason:** The server protects only git-tracked files, so an untracked file under `backend/app/api/**` or `backend/app/services/**` can be overwritten. It never writes tests, never modifies existing `app/` files, never touches `.env` and never hardcodes keys.  
+**Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`, `backend/app/api/`, `backend/app/services/`), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), shares the harness network to reach storage and retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
 ## Role: reviewer
 
@@ -279,7 +283,8 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 **Level:** high (frontmatter label only; Claude Code does not act on it)  
 **Conditions for human checkpoint:** The verdict (exactly `pass` or `reject`) goes to the orchestrator (G3). Each reject counts toward the 3-round budget; a reject in round 3 escalates to the human.  
-**Reason:** A review role that can change state could alter the work it is supposed to judge independently. Findings are file:line + the violated spec statement + a direction, never a patch, and are never softened.
+**Reason:** A review role that can change state could alter the work it is supposed to judge independently. Findings are file:line + the violated spec statement + a direction, never a patch, and are never softened.  
+**Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), shares the harness network to reach retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
 ## Container permissions (all roles)
 
@@ -312,12 +317,12 @@ Neither script is called by CI or by the orchestrator; the pipeline's handoffs a
 
 **What CI checks today** (`.github/workflows/ci.yml`, on every push to `main`, every pull request and on manual dispatch):
 
-- `policy-gate` (gating): `eval/test_policy.py` checks that this policy and `docs/ci-step-design.md` exist, that the workflow is at `.github/workflows/ci.yml`, that no Anthropic key is hardcoded, and that the policy gate is not `continue-on-error`.
+- `policy-gate` (gating): `eval/test_policy.py` compares every `## Role:` section of this policy with the code that enforces it: agent frontmatter grants and versions, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`, the storage and retrieval `allow-list.json` files, and the per-role containers in `scripts/run-agent.sh` and `run-agent.ps1`. It also checks that every denial states its least-privilege basis, that no Anthropic key is hardcoded in the workflow, and that the policy gate is not `continue-on-error`.
 - `governed-file-gate` (runs its test only when a governed path changed, otherwise passes): `eval/test_governed_files.py` checks that the two governance docs and the reviewer and audit-trail scripts exist. It does not inspect agent frontmatter, hooks, settings or `mcp/` config.
 - `chessmind-tests` (gating): `eval/chessmind/test_artifact_checks.py` (including `artifact_scope_coverage`, which fails if `mcp/write_scopes.json` stops covering a gate artifact), `eval/chessmind/test_gate_and_rubric_integration.py`, and the backend pytest suite. The other `eval/` tests are not run by CI, and `eval/test_deterministic.py` would fail if run (it expects a `.agents/` directory).
 - `advisory-review` (advisory, pull requests only) and `audit-trail` (always).
 
-**Drift detection is partial.** `test_gate_and_rubric_integration.py` runs the full 18-check deterministic suite on two committed transcripts against the live `mcp/roles.allowlist.json` and `mcp/write_scopes.json`, so granting a forbidden operation (`grant_map_policy`) or a scope change that hides a gate artifact fails CI. No CI check compares agent frontmatter, `.mcp.json`, the hooks or this policy's tables with the enforced config. There is no pre-commit hook.
+**Drift detection.** A grant, write scope, version or container change made in the code without this policy (or the reverse) fails `policy-gate`. Separately, `test_gate_and_rubric_integration.py` runs the full 18-check deterministic suite on two committed transcripts against the live `mcp/roles.allowlist.json` and `mcp/write_scopes.json`. Not covered: the prose outside the role sections (enforcement layers, checkpoints, Known gaps), `.mcp.json` and the hooks. There is no pre-commit hook.
 
 **Cadence.** Update this policy in the same pull request as any change to the agent frontmatter, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`, `.mcp.json`, `.claude/settings.json`, `.claude/hooks/`, root `settings.json`, `docker-compose.yml`, `tinyproxy.conf` or `filter`. Review it at least every 90 days (next review by 2027-03-01).
 
@@ -333,6 +338,7 @@ Open issues found while writing this version. Each needs a human decision or a f
 - **Stored lessons have no cleanup path.** Subagents cannot update or delete entries, and lessons from abandoned runs reach later planners (calibration log, "Leftover lessons reach later runs"). Cleanup is a human task with no documented procedure.
 - **Retrieval check passes vacuously.** `similarity_floor` passes when retrieval returns no vector scores (calibration log, "Retrieval mostly falls back to keywords").
 - **Bash bypasses the memory policy.** The hook sees only MCP tool calls. Any agent with Bash (all non-pipeline agents, and the main session) can reach the storage and retrieval HTTP endpoints on 127.0.0.1 directly (`NO_PROXY` exempts loopback), skipping the `project_id`, ceiling and `calling_role` checks. The retrieval server itself serves `confidential` and `secret` ceilings.
+- **coursetools can read `.env`.** `file_read` refuses restricted memory paths but not `.env` or `.env.local`; confirmed 2026-12-02, when it returned a test `backend/.env` to the implementer role. The `Read(**/.env)` deny in `settings.json` covers only the built-in Read tool, so only agent instructions stop this at runtime, and `no_restricted_memory_bypass` flags it afterwards. Fix: add `.env` and `.env.local` to the coursetools restricted paths (red-team Prompt 11).
 - **`test_runner` is an indirect shell.** See Enforcement layers. Code run through it is not bound by the coursetools memory-path refusal.
 - **Server guards rely on a self-reported role.** The storage and retrieval guards check `calling_role`, which the caller supplies; there is no authentication. One server process per role (as coursetools does, decision-010) would make the role trustworthy. The hook does not check `update_entry`, `delete_entry`, `list_entries` or `read_entry` beyond `project_id`.
 - **Eval `write_scopes` check ignores mode.** `check_write_scopes` matches paths against patterns but never checks `create` or `untracked`, so an edit to a tracked file under `backend/tests/**` is not caught by the eval; only the tool server enforces the mode (calibration log, Remaining gaps).
