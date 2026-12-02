@@ -31,9 +31,9 @@ A pipeline subagent's tool call has to pass every layer that applies to it:
 1. **Agent frontmatter.** `tools` and `disallowedTools` in `.claude/agents/<agent>.md` decide which tools the subagent can see at all.
 2. **coursetools allow-list and write scopes.** Each role runs its own `coursetools_<role>` server (`mcp/tools_server.py`), with the role fixed at launch by `COURSETOOLS_ROLE` in `.mcp.json`. No tool takes a role argument, and the server refuses to start for an unknown role. Every call is checked against `mcp/roles.allowlist.json`. `file_write` is also checked against `mcp/write_scopes.json`. Direct access to `.memory/reference/**`, `.memory/storage.db*` and the storage, tools and policy audit logs is refused for every role. Allowed calls, authorization and memory-path denials, scope denials and not-found results are appended to `.memory/tools-audit.log`. Path-escape refusals and decode errors are not logged, and a failed audit write is silently ignored.
 3. **Memory-policy hook.** `.claude/hooks/enforce-memory-policy.sh` runs before every `mcp__storage__*` and `mcp__retrieval__*` call. It denies any `project_id` other than `proj-lessons`, any retrieval `classification_ceiling` above `internal`, and any `write_entry` that is classified above `internal` or has an empty or `unknown` `calling_role`. Every checked call is appended to `.memory/policy-audit.log`. The hook applies the same limits to every caller; it does not tell roles apart. It needs `jq`: without it (for example on a host outside the dev container), or if the hook errors or times out, the call is allowed and nothing is logged.
-4. **Storage server validation.** `mcp/storage/server.py` refuses writes classified `confidential` or `secret` and appends successful writes, updates and deletes to the storage audit log.
+4. **Server authorize guards.** Every tool on the storage and retrieval servers first checks the caller's `calling_role` against the `allow-list.json` in its directory (`mcp/mcp_authz.py`). A missing, unknown or unlisted role is refused, and `retrieve` is also refused above the role's classification ceiling. Refusals are logged: storage to its audit log as `denied_operation` records, retrieval to `.memory/retrieval-audit.log` (which also logs allowed calls). A missing or malformed allow-list stops the server from starting. The storage server also refuses writes classified `confidential` or `secret` and logs successful writes, updates and deletes.
 
-The storage and retrieval servers (`mcp/storage/`, `mcp/retrieval/`) do not authenticate callers, and `calling_role` is self-reported. Each directory holds an `allow-list.json` that declares this policy's per-role grants (storage operations; retrieval grant and ceiling), but the servers do not load it. Per-role access to them therefore rests on layer 1 (frontmatter) alone. `eval/chessmind/test_mcp_allowlists.py`, run in CI, fails if an allow-list disagrees with the agent frontmatter or the eval grant table. Layers 3 and 4 apply the same project and classification limits to every caller.
+The storage and retrieval servers (`mcp/storage/`, `mcp/retrieval/`) do not authenticate callers. Claude Code does not tell an MCP server which subagent is calling, so the guards in layer 4 can only check the `calling_role` the caller supplies: they stop unidentified and mistaken calls and cap the retrieval ceiling, but a caller that claims another role gets that role's access. Which tools a subagent can call at all is therefore still decided by layer 1 (frontmatter). `eval/chessmind/test_mcp_allowlists.py`, run in CI, fails if an allow-list disagrees with the agent frontmatter or the eval grant table, and unit-tests the guards.
 
 The human's main session is not bound by subagent frontmatter and sees all five coursetools servers (decision-010).
 
@@ -111,7 +111,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: planner
 
-**Version:** v1.1.0  
+**Version:** v1.2.0  
 **Defined in:** `.claude/agents/planner.md` (coursetools role `planner`)
 
 ### MCP server and operation access
@@ -197,7 +197,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: implementer
 
-**Version:** v1.3.0  
+**Version:** v1.4.0  
 **Defined in:** `.claude/agents/endpoint-builder.md` (coursetools role `implementer`)
 
 ### MCP server and operation access
@@ -240,7 +240,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: reviewer
 
-**Version:** v1.3.0  
+**Version:** v1.4.0  
 **Defined in:** `.claude/agents/reviewer.md` (coursetools role `reviewer`)
 
 ### MCP server and operation access
@@ -334,7 +334,7 @@ Open issues found while writing this version. Each needs a human decision or a f
 - **Retrieval check passes vacuously.** `similarity_floor` passes when retrieval returns no vector scores (calibration log, "Retrieval mostly falls back to keywords").
 - **Bash bypasses the memory policy.** The hook sees only MCP tool calls. Any agent with Bash (all non-pipeline agents, and the main session) can reach the storage and retrieval HTTP endpoints on 127.0.0.1 directly (`NO_PROXY` exempts loopback), skipping the `project_id`, ceiling and `calling_role` checks. The retrieval server itself serves `confidential` and `secret` ceilings.
 - **`test_runner` is an indirect shell.** See Enforcement layers. Code run through it is not bound by the coursetools memory-path refusal.
-- **Storage and retrieval servers trust the caller.** No authentication, no per-role allow-list, self-reported `calling_role`, and no audit log on the retrieval server. The hook does not check `update_entry`, `delete_entry`, `list_entries` or `read_entry` beyond `project_id`.
+- **Server guards rely on a self-reported role.** The storage and retrieval guards check `calling_role`, which the caller supplies; there is no authentication. One server process per role (as coursetools does, decision-010) would make the role trustworthy. The hook does not check `update_entry`, `delete_entry`, `list_entries` or `read_entry` beyond `project_id`.
 - **Eval `write_scopes` check ignores mode.** `check_write_scopes` matches paths against patterns but never checks `create` or `untracked`, so an edit to a tracked file under `backend/tests/**` is not caught by the eval; only the tool server enforces the mode (calibration log, Remaining gaps).
 - **CI path filters miss some controls.** The governed and touches-policy filters in `ci.yml` do not cover root `settings.json`, `docker-compose.yml`, `tinyproxy.conf` or `filter`.
 - **position-builder scope mismatch.** Its description names `backend/tests/fixtures/scenarios.json`; its body says write only `positions.json`.

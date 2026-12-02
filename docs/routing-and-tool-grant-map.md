@@ -26,8 +26,9 @@ Sources: the five agent files in `.claude/agents/`, `.mcp.json`,
 
 Each role has its own coursetools server process, started with that role in
 `COURSETOOLS_ROLE` (§3, "Server registration"). The `retrieval` and `storage`
-servers are the unmodified HTTP MCP servers (`mcp/retrieval/server.py` and
-`mcp/storage/server.py`). Per-role operation access is restricted through
+servers are HTTP MCP servers (`mcp/retrieval/server.py` and
+`mcp/storage/server.py`) whose tools check the caller's `calling_role` against
+`allow-list.json` (decision-012). Per-role operation access is restricted through
 each agent's `tools` / `disallowedTools` frontmatter, while the `internal`
 classification ceiling, `proj-lessons` project scope, and `calling_role`
 attribution are enforced at the system configuration layer by the
@@ -91,7 +92,7 @@ applicable checks:
    `.claude/hooks/enforce-memory-policy.sh`) enforces `project_id == proj-lessons`,
    the `internal` classification ceiling on retrieval and storage writes, and
    non-empty `calling_role` on storage writes before the tool call reaches the
-   unmodified HTTP servers.
+   HTTP servers, whose own guards then check `calling_role` (decision-012).
 
 Coursetools names below are written `<tool>`; each agent's actual grant is
 `mcp__coursetools_<role>__<tool>` on its own server. Retrieval and storage
@@ -129,7 +130,7 @@ for coursetools). **Disallowed** = listed in `disallowedTools` (built-in tool).
   `coursetools_tester`, `coursetools_implementer`, and `coursetools_reviewer`.
   Each runs `uv run --no-project --with "mcp>=1.2,<2" python mcp/tools_server.py`
   from the repo root, with its role in `COURSETOOLS_ROLE`.
-- Two unmodified HTTP MCP servers:
+- Two HTTP MCP servers, each with an `allow-list.json` guard (decision-012):
   - `storage`: `http://127.0.0.1:8001/mcp` (`mcp/storage/server.py`)
   - `retrieval`: `http://127.0.0.1:8002/mcp` (`mcp/retrieval/server.py`)
 

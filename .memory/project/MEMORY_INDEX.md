@@ -1,6 +1,6 @@
 # Project Memory Index
 
-Last updated: 2026-11-18
+Last updated: 2026-12-02
 
 ## Active entries
 
@@ -74,6 +74,13 @@ Last updated: 2026-11-18
  templates only (no LLM/cache yet). 422/404/404/503 codes, alerts
  `own_piece_pinned`/`opponent_piece_pinned`, move_id takeback reuse
  accepted for now. User-confirmed 2026-11-17. Review by 2027-02-16.
+
+- `decisions/decision-012.md` — Storage and retrieval tools check the
+ caller's `calling_role` against `mcp/<server>/allow-list.json`
+ (`mcp/mcp_authz.py`); missing/unlisted role refused, retrieve capped at
+ the role's ceiling, denials audited. Role is self-reported, so agent
+ frontmatter stays the primary control. User-requested 2026-12-02.
+ Review by 2027-03-02.
 
 - `../knowledge/coding-standards.md` — Coding standards
  for this project. Human-maintained, read-only.

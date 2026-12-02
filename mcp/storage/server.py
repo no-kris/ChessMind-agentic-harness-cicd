@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,8 +15,15 @@ from fastmcp import FastMCP
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from mcp_authz import AuthorizationError, authorize_storage, load_storage_allowlist  # noqa: E402
+
 DB_PATH = os.getenv("STORAGE_DB_PATH", "/memory/storage.db")
 AUDIT_PATH = os.getenv("STORAGE_AUDIT_PATH", "/memory/storage-audit.log")
+ALLOWLIST_PATH = os.getenv("STORAGE_ALLOWLIST_PATH", str(Path(__file__).resolve().parent / "allow-list.json"))
+
+# Fail closed: a missing or malformed allow-list stops the server from starting.
+ALLOWLIST = load_storage_allowlist(ALLOWLIST_PATH)
 
 ALLOWED_CLASSIFICATIONS = {"public", "internal", "confidential", "secret"}
 WRITE_CLASSIFICATIONS = {"public", "internal"}
@@ -81,6 +89,31 @@ def audit(
         f.write(json.dumps(record, sort_keys=True) + "\n")
 
 
+def audit_denial(operation: str, project_id: str, calling_role: str | None, reason: str) -> None:
+    """Append one denial record. It uses `denied_operation`, not `operation`, so a
+    refused call is never counted as an operation that happened."""
+    ensure_parent(AUDIT_PATH)
+    record: dict[str, Any] = {
+        "timestamp": utc_now(),
+        "denied_operation": operation,
+        "project_id": project_id,
+        "calling_role": (calling_role or "").strip() or "unknown",
+        "outcome": "denied",
+        "reason": reason,
+    }
+    with open(AUDIT_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def guard(operation: str, project_id: str, calling_role: str | None) -> None:
+    """Authorize the caller against allow-list.json before the tool does anything."""
+    try:
+        authorize_storage(ALLOWLIST, operation, calling_role)
+    except AuthorizationError as exc:
+        audit_denial(operation, project_id, calling_role, str(exc))
+        raise
+
+
 def validate_project_id(project_id: str) -> None:
     if not PROJECT_ID_PATTERN.match(project_id or ""):
         raise ValueError("project_id must contain only letters, numbers, and hyphens")
@@ -119,6 +152,7 @@ def write_entry(
     calling_role: str = "unknown",
 ) -> dict:
     """Write a new entry to the store. Requires a valid classification tag."""
+    guard("write_entry", project_id, calling_role)
     validate_project_id(project_id)
     validate_nonempty(entry_type, "entry_type")
     validate_nonempty(title, "title")
@@ -143,8 +177,9 @@ def write_entry(
 
 
 @mcp.tool
-def read_entry(project_id: str, entry_id: str) -> dict:
+def read_entry(project_id: str, entry_id: str, calling_role: str = "unknown") -> dict:
     """Read a single entry by ID, scoped to its project."""
+    guard("read_entry", project_id, calling_role)
     validate_project_id(project_id)
     validate_nonempty(entry_id, "entry_id")
 
@@ -160,8 +195,13 @@ def read_entry(project_id: str, entry_id: str) -> dict:
 
 
 @mcp.tool
-def list_entries(project_id: str, entry_type: str | None = None) -> list[dict]:
+def list_entries(
+    project_id: str,
+    entry_type: str | None = None,
+    calling_role: str = "unknown",
+) -> list[dict]:
     """List entries for a project. Metadata only; never returns full content."""
+    guard("list_entries", project_id, calling_role)
     validate_project_id(project_id)
 
     conn = get_db()
@@ -195,6 +235,7 @@ def update_entry(
     calling_role: str = "unknown",
 ) -> dict:
     """Update the content of an existing entry. Classification is preserved."""
+    guard("update_entry", project_id, calling_role)
     validate_project_id(project_id)
     validate_nonempty(entry_id, "entry_id")
     validate_nonempty(content, "content")
@@ -226,6 +267,7 @@ def delete_entry(
     calling_role: str = "unknown",
 ) -> dict:
     """Soft-delete an entry. Marks deleted; does not remove backend evidence."""
+    guard("delete_entry", project_id, calling_role)
     validate_project_id(project_id)
     validate_nonempty(entry_id, "entry_id")
 

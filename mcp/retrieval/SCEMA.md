@@ -13,7 +13,7 @@ The server exposes one named operation: `retrieve`.
 
 ## Allow-list
 
-`allow-list.json` in this directory declares which pipeline roles may call `retrieve`, and at what ceiling, per `docs/governance-policy.md`: planner and reviewer at `internal`; orchestrator, tester and implementer denied. The server does not load it. Enforcement comes from each agent's frontmatter and the memory-policy hook (which caps every ceiling at `internal`); `eval/chessmind/test_mcp_allowlists.py` keeps the file in step with both.
+`allow-list.json` in this directory declares which pipeline roles may call `retrieve`, and at what ceiling, per `docs/governance-policy.md`: planner and reviewer at `internal`; orchestrator, tester and implementer denied. The server loads it at startup (override with `RETRIEVAL_ALLOWLIST_PATH`; a missing or malformed file stops the server). `retrieve` takes `calling_role` and refuses a role that is missing, not granted, or asking for a ceiling above its own. Every call, allowed or denied, is logged to `RETRIEVAL_AUDIT_PATH` (default `/memory/retrieval-audit.log`). The role is self-reported, so each agent's frontmatter remains the control on which tools it can call, and the memory-policy hook still caps every ceiling at `internal`; `eval/chessmind/test_mcp_allowlists.py` keeps the file in step with the frontmatter and unit-tests the guard.
 
 ## Indexing
 

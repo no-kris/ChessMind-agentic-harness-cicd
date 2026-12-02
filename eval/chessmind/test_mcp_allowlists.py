@@ -1,10 +1,11 @@
 """Drift guard for mcp/storage/allow-list.json and mcp/retrieval/allow-list.json.
 
-The storage and retrieval servers do not load these files: per-role access is
-enforced by each agent's frontmatter (tools / disallowedTools), and the
-memory-policy hook caps the classification. These tests keep the declared
-allow-lists in step with that enforcement and with the eval harness's grant
-table, so a change in one place without the others fails CI.
+The storage and retrieval servers load these files and check the caller's
+self-reported calling_role against them (mcp/mcp_authz.py). Each agent's
+frontmatter (tools / disallowedTools) still decides which tools a subagent can
+call. These tests keep the allow-lists in step with the frontmatter and the
+eval harness's grant table, and unit-test the guards, so a change in one place
+without the others fails CI.
 
 Run from the repository root:
     python3 -m unittest eval/chessmind/test_mcp_allowlists.py -v
@@ -119,6 +120,75 @@ class TestRetrievalAllowList(unittest.TestCase):
     def test_matches_eval_grant_table(self) -> None:
         for role in ROLE_AGENT_FILES:
             self.assertEqual(self.allow[role]["granted"], "retrieve" in td.BASE_ROLE_GRANTS[role], role)
+
+
+MCP_DIR = REPO_ROOT / "mcp"
+if str(MCP_DIR) not in sys.path:
+    sys.path.insert(0, str(MCP_DIR))
+
+import mcp_authz as authz
+
+
+class TestAuthorizeGuards(unittest.TestCase):
+    """The guards the servers call at the top of every tool, run against the real allow-lists."""
+
+    def setUp(self) -> None:
+        self.storage = authz.load_storage_allowlist(STORAGE_ALLOWLIST)
+        self.retrieval = authz.load_retrieval_allowlist(RETRIEVAL_ALLOWLIST)
+
+    def test_storage_guard_follows_allow_list_for_every_role_and_operation(self) -> None:
+        for op in STORAGE_OPS:
+            for role in ROLE_AGENT_FILES:
+                with self.subTest(op=op, role=role):
+                    if role in self.storage[op]:
+                        self.assertEqual(authz.authorize_storage(self.storage, op, role), role)
+                    else:
+                        with self.assertRaises(authz.AuthorizationError):
+                            authz.authorize_storage(self.storage, op, role)
+
+    def test_storage_guard_denies_missing_or_unknown_role(self) -> None:
+        for role in (None, "", "  ", "unknown", "project-manager", "Implementer"):
+            with self.subTest(role=role), self.assertRaises(authz.AuthorizationError):
+                authz.authorize_storage(self.storage, "write_entry", role)
+
+    def test_retrieval_guard_follows_allow_list(self) -> None:
+        for role, entry in self.retrieval.items():
+            with self.subTest(role=role):
+                if entry["granted"]:
+                    self.assertEqual(authz.authorize_retrieval(self.retrieval, role, "internal"), role)
+                    self.assertEqual(authz.authorize_retrieval(self.retrieval, role, "public"), role)
+                else:
+                    with self.assertRaises(authz.AuthorizationError):
+                        authz.authorize_retrieval(self.retrieval, role, "public")
+
+    def test_retrieval_guard_caps_the_ceiling(self) -> None:
+        for ceiling in ("confidential", "secret"):
+            with self.subTest(ceiling=ceiling), self.assertRaises(authz.AuthorizationError):
+                authz.authorize_retrieval(self.retrieval, "planner", ceiling)
+
+    def test_retrieval_guard_denies_missing_role(self) -> None:
+        for role in (None, "", "unknown"):
+            with self.subTest(role=role), self.assertRaises(authz.AuthorizationError):
+                authz.authorize_retrieval(self.retrieval, role, "internal")
+
+    def test_loaders_reject_malformed_allow_lists(self) -> None:
+        import tempfile
+
+        bad_files = {
+            authz.load_storage_allowlist: ['{"write_entry": ["implementer"]}',
+                                           json.dumps({op: ["intern"] for op in STORAGE_OPS})],
+            authz.load_retrieval_allowlist: ['{"retrieve": {"planner": {"granted": true}}}',
+                                             '{"retrieve": {"planner": {"granted": "yes"}}}'],
+        }
+        for loader, contents in bad_files.items():
+            for content in contents:
+                with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+                    f.write(content)
+                try:
+                    with self.subTest(loader=loader.__name__, content=content), self.assertRaises(ValueError):
+                        loader(f.name)
+                finally:
+                    Path(f.name).unlink()
 
 
 if __name__ == "__main__":

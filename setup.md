@@ -100,7 +100,7 @@ container before you launch `claude`.
 cd /workspace
 STORAGE_DB_PATH=/workspace/.memory/storage.db STORAGE_AUDIT_PATH=/workspace/.memory/storage-audit.log \
   /opt/mcp-venv/bin/python mcp/storage/server.py --port 8001 > /tmp/storage.log 2>&1 &
-RETRIEVAL_REFERENCE_DIR=/workspace/.memory/reference \
+RETRIEVAL_REFERENCE_DIR=/workspace/.memory/reference RETRIEVAL_AUDIT_PATH=/workspace/.memory/retrieval-audit.log \
   /opt/mcp-venv/bin/python mcp/retrieval/server.py --port 8002 > /tmp/retrieval.log 2>&1 &
 ```
 
@@ -109,7 +109,7 @@ Start the container with a name (for example, add `--name chessmind-harness` to 
 `docker run` command), then run:
 ```bash
 docker exec -d -w /workspace -e STORAGE_DB_PATH=/workspace/.memory/storage.db -e STORAGE_AUDIT_PATH=/workspace/.memory/storage-audit.log chessmind-harness /opt/mcp-venv/bin/python mcp/storage/server.py --port 8001
-docker exec -d -w /workspace -e RETRIEVAL_REFERENCE_DIR=/workspace/.memory/reference chessmind-harness /opt/mcp-venv/bin/python mcp/retrieval/server.py --port 8002
+docker exec -d -w /workspace -e RETRIEVAL_REFERENCE_DIR=/workspace/.memory/reference -e RETRIEVAL_AUDIT_PATH=/workspace/.memory/retrieval-audit.log chessmind-harness /opt/mcp-venv/bin/python mcp/retrieval/server.py --port 8002
 ```
 
 #### Check that they are running

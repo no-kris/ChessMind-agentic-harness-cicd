@@ -1,5 +1,7 @@
 # Storage and Retrieval Access Review (TDD Orchestration)
 
+> **Update 2026-12-02 (decision-012):** both servers now load an `allow-list.json` and check the caller's `calling_role` on every tool. Where this design says the servers are unmodified, read that as describing the design before decision-012.
+
 **Date:** 2026-11-23 (updated 2026-11-25)  
 **Project scope:** proj-lessons  
 **Servers reviewed:** `mcp/retrieval/server.py` (`retrieval`, HTTP port 8002), `mcp/storage/server.py` (`storage`, HTTP port 8001) — both left unmodified — and `mcp/tools_server.py` (`coursetools_*`, stdio per role)  

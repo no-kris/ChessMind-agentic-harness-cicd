@@ -13,7 +13,7 @@ The server exposes five named operations. It does **not** expose raw SQL.
 
 ## Allow-list
 
-`allow-list.json` in this directory declares which pipeline roles may call each operation, per `docs/governance-policy.md`: `write_entry` implementer; `read_entry` planner; `list_entries` planner and implementer; `update_entry` and `delete_entry` no role. The server does not load it. Enforcement comes from each agent's frontmatter and the memory-policy hook; `eval/chessmind/test_mcp_allowlists.py` keeps the file in step with both.
+`allow-list.json` in this directory declares which pipeline roles may call each operation, per `docs/governance-policy.md`: `write_entry` implementer; `read_entry` planner; `list_entries` planner and implementer; `update_entry` and `delete_entry` no role. The server loads it at startup (override with `STORAGE_ALLOWLIST_PATH`; a missing or malformed file stops the server) and every tool checks `calling_role` against it before doing anything. Every tool therefore takes `calling_role`, and calls without it are refused. Refusals are written to the audit log with `denied_operation` (not `operation`), `outcome: denied` and the reason. The role is self-reported, so each agent's frontmatter remains the control on which tools it can call; `eval/chessmind/test_mcp_allowlists.py` keeps the file in step with the frontmatter and unit-tests the guard.
 
 ## Classification rules
 

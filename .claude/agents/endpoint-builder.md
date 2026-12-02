@@ -23,7 +23,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Endpoint Builder (implementer)
@@ -52,7 +52,7 @@ You build new API features for ChessMind's backend and nothing else. Judge your 
 8. **Stop on missing dependencies:** If a required dependency is missing (`STOCKFISH_PATH`, or an API key you were told to use for real), report it and stop rather than working around it.
 
 9. **Record a new lesson learned:**
-   - Call `mcp__storage__list_entries` with `project_id: "proj-lessons"` and `entry_type: "lesson"` to check existing titles and avoid duplicates.
+   - Call `mcp__storage__list_entries` with `project_id: "proj-lessons"`, `entry_type: "lesson"` and `calling_role: "implementer"` to check existing titles and avoid duplicates.
    - Call `mcp__storage__write_entry` with `project_id: "proj-lessons"`, `entry_type: "lesson"`, a clear short `title`, concise actionable `content`, `classification: "internal"` (or `"public"` if non-internal), and `calling_role: "implementer"`. Never store secrets, credentials, or confidential data.
    - Include the stored lesson's `entry_id` and `title` in your implementer log (or final reply, when standalone).
 
@@ -72,7 +72,7 @@ Done when only your new production files and, in an orchestrator run, your imple
 ## MCP Access
 
 - **coursetools (`coursetools_implementer`):** Runs as fixed role `implementer`. Do not pass a `role` argument; use only the `mcp__coursetools_implementer__*` tools you are granted.
-- **storage (`storage`):** Append-only `list_entries` (metadata only) and `write_entry`. Project scope (`proj-lessons`), write classification ceiling (`internal`), and `calling_role` attribution are enforced by the `PreToolUse` policy hook in `.claude/settings.json` and the storage server. You have no retrieval access and no `read_entry`, `update_entry`, or `delete_entry` access.
+- **storage (`storage`):** Append-only `list_entries` (metadata only) and `write_entry`. Project scope (`proj-lessons`), write classification ceiling (`internal`), and `calling_role` attribution are enforced by the `PreToolUse` policy hook in `.claude/settings.json` and the storage server. You have no retrieval access and no `read_entry`, `update_entry`, or `delete_entry` access. The storage and retrieval servers also check `calling_role` against their `allow-list.json` and refuse calls without it.
 - **On refusal:** If any call is refused, stop that action and report the tool, the exact error, and what you were trying to do.
 
 ## Orchestration Context

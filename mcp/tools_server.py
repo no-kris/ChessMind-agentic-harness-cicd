@@ -37,7 +37,8 @@ Tools:
 
 Restricted memory paths:
     .memory/reference/**, .memory/storage.db*, .memory/storage-audit.log*,
-    .memory/tools-audit.log*, and .memory/policy-audit.log* are managed
+    .memory/retrieval-audit.log*, .memory/tools-audit.log*, and
+    .memory/policy-audit.log* are managed
     exclusively by the retrieval/storage MCP servers and audit subsystem.
     General file tools refuse direct access while preserving legitimate access
     to .memory/knowledge/**, .memory/project/**, and .memory/SCOPE.md.
@@ -196,7 +197,7 @@ def _is_restricted_memory_path(candidate: Path) -> bool:
     if len(rel_parts) >= 2 and rel_parts[0] == ".memory":
         top = rel_parts[1]
         if top == "reference" or top.startswith(
-            ("storage.db", "storage-audit.log", "tools-audit.log", "policy-audit.log")
+            ("storage.db", "storage-audit.log", "retrieval-audit.log", "tools-audit.log", "policy-audit.log")
         ):
             return True
     return False

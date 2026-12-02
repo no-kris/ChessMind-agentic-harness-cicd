@@ -232,5 +232,6 @@ node_modules/
 .pytest_cache
 .memory/storage.db*
 .memory/storage-audit.log
+.memory/retrieval-audit.log
 .memory/tools-audit.log
 .memory/policy-audit.log

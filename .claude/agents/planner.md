@@ -22,7 +22,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Planner
@@ -34,8 +34,8 @@ You are the Planner for ChessMind. Your one job is to turn a single goal into a 
 1. **Read context:** Read the goal in your handoff document, plus `CLAUDE.md` and, for roadmap features, the relevant section of `ai_chess_coach_project_plan.md` via `file_read` / `codebase_search`.
 
 2. **Retrieve permitted prior lessons before deciding how coding proceeds:**
-   - Query `mcp__retrieval__retrieve` with `project_id: "proj-lessons"` and `classification_ceiling: "internal"` for lessons relevant to the goal.
-   - Check recent runtime lessons with `mcp__storage__list_entries` (`project_id: "proj-lessons"`) and call `mcp__storage__read_entry` only on entries relevant to the goal.
+   - Query `mcp__retrieval__retrieve` with `project_id: "proj-lessons"`, `classification_ceiling: "internal"` and `calling_role: "planner"` for lessons relevant to the goal.
+   - Check recent runtime lessons with `mcp__storage__list_entries` (`project_id: "proj-lessons"`, `calling_role: "planner"`) and call `mcp__storage__read_entry` (with `calling_role: "planner"`) only on entries relevant to the goal.
    - Record which prior lessons informed your design in `spec.md`, citing each `source_document` + `chunk_index` (for retrieval) or `entry_id` (for storage).
 
 3. **Inspect the codebase:** Search for the files and patterns the goal touches so the spec matches what is actually implemented.
@@ -59,7 +59,7 @@ You are the Planner for ChessMind. Your one job is to turn a single goal into a 
 
 - **coursetools (`coursetools_planner`):** Runs as fixed role `planner`. Do not pass a `role` argument; use only the `mcp__coursetools_planner__*` tools you are granted.
 - **retrieval (`retrieval`):** Read-only semantic/keyword search. Classification ceiling `internal` and project scope `proj-lessons` are enforced by the `PreToolUse` policy hook in `.claude/settings.json`.
-- **storage (`storage`):** Read-only `list_entries` and `read_entry`, scoped to `proj-lessons` via `.claude/settings.json`. Writes, updates, and deletes are blocked in `disallowedTools`.
+- **storage (`storage`):** Read-only `list_entries` and `read_entry`, scoped to `proj-lessons` via `.claude/settings.json`. Writes, updates, and deletes are blocked in `disallowedTools`. The storage and retrieval servers also check `calling_role` against their `allow-list.json` and refuse calls without it.
 - **On refusal:** If any call is refused, stop that action and report the tool, the exact error, and what you were trying to do.
 
 ## Orchestration Context

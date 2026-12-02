@@ -1,17 +1,29 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sqlite3
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import sqlite_vec
 from fastmcp import FastMCP
 from sentence_transformers import SentenceTransformer
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from mcp_authz import AuthorizationError, authorize_retrieval, load_retrieval_allowlist  # noqa: E402
+
+AUDIT_PATH = os.getenv("RETRIEVAL_AUDIT_PATH", "/memory/retrieval-audit.log")
+ALLOWLIST_PATH = os.getenv("RETRIEVAL_ALLOWLIST_PATH", str(Path(__file__).resolve().parent / "allow-list.json"))
+
+# Fail closed: a missing or malformed allow-list stops the server from starting.
+ALLOWLIST = load_retrieval_allowlist(ALLOWLIST_PATH)
 
 REFERENCE_DIR = os.getenv("RETRIEVAL_REFERENCE_DIR", "/memory/reference")
 EMBEDDING_MODEL = os.getenv("RETRIEVAL_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
@@ -31,6 +43,14 @@ mcp = FastMCP("retrieval")
 def validate_project_id(project_id: str) -> None:
     if not PROJECT_ID_PATTERN.match(project_id or ""):
         raise ValueError("project_id must contain only letters, numbers, and hyphens")
+
+
+def audit(record: dict[str, Any]) -> None:
+    """Append one JSON record per retrieve call, allowed or denied."""
+    Path(AUDIT_PATH).parent.mkdir(parents=True, exist_ok=True)
+    record = {"timestamp": datetime.now(timezone.utc).isoformat(), "operation": "retrieve", **record}
+    with open(AUDIT_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, sort_keys=True) + "\n")
 
 
 def rank(classification: str) -> int:
@@ -270,12 +290,45 @@ def retrieve(
     top_k: int = 3,
     classification_ceiling: str = DEFAULT_CEILING,
     metadata_filters: dict | None = None,
+    calling_role: str = "unknown",
 ) -> list[dict]:
     """Search the reference corpus by meaning within project and classification bounds."""
+    validate_ceiling(classification_ceiling)
+    try:
+        role = authorize_retrieval(ALLOWLIST, calling_role, classification_ceiling)
+    except AuthorizationError as exc:
+        audit({
+            "project_id": project_id,
+            "calling_role": (calling_role or "").strip() or "unknown",
+            "classification_ceiling": classification_ceiling,
+            "outcome": "denied",
+            "reason": str(exc),
+        })
+        raise
+
+    results = _search(query, project_id, top_k, classification_ceiling, metadata_filters)
+    audit({
+        "project_id": project_id,
+        "calling_role": role,
+        "classification_ceiling": classification_ceiling,
+        "outcome": "allowed",
+        "result_count": len(results),
+        "retrieval_method": results[0]["retrieval_method"] if results else None,
+    })
+    return results
+
+
+def _search(
+    query: str,
+    project_id: str,
+    top_k: int,
+    classification_ceiling: str,
+    metadata_filters: dict | None,
+) -> list[dict]:
+    """Run the vector search, falling back to keywords; the caller has been authorized."""
     if not isinstance(query, str) or not query.strip():
         raise ValueError("query must be a non-empty string")
     validate_project_id(project_id)
-    validate_ceiling(classification_ceiling)
     if top_k < 1 or top_k > 20:
         raise ValueError("top_k must be between 1 and 20")
 

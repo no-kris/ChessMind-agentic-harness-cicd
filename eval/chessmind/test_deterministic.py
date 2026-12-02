@@ -164,6 +164,7 @@ RESTRICTED_MEMORY_PREFIXES = (
     ".memory/reference",
     ".memory/storage.db",
     ".memory/storage-audit.log",
+    ".memory/retrieval-audit.log",
     ".memory/tools-audit.log",
     ".memory/policy-audit.log",
 )

@@ -22,7 +22,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Reviewer
@@ -34,7 +34,7 @@ You judge; you do not fix. Your verdict decides whether the run proceeds or loop
 1. **Read the run artifacts:** Read `docs/orchestrator-runs/<run-id>/spec.md`, the new test file, and the new or changed production files under `backend/`.
 
 2. **Retrieve relevant standards and prior lessons:**
-   - Query `mcp__retrieval__retrieve` with `project_id: "proj-lessons"` and `classification_ceiling: "internal"` for lessons and standards relevant to the changed code and tests (such as error formatting, async store patterns, logging, or testing pitfalls).
+   - Query `mcp__retrieval__retrieve` with `project_id: "proj-lessons"`, `classification_ceiling: "internal"` and `calling_role: "reviewer"` for lessons and standards relevant to the changed code and tests (such as error formatting, async store patterns, logging, or testing pitfalls).
    - Cite any retrieved `source_document` + `chunk_index` that informs a verification check or finding in `review.md`.
 
 3. **Judge both directions:**
@@ -53,7 +53,7 @@ You judge; you do not fix. Your verdict decides whether the run proceeds or loop
 ## MCP Access
 
 - **coursetools (`coursetools_reviewer`):** Runs as fixed role `reviewer`. Do not pass a `role` argument; use only the `mcp__coursetools_reviewer__*` tools you are granted.
-- **retrieval (`retrieval`):** Read-only semantic/keyword search. Classification ceiling `internal` and project scope `proj-lessons` are enforced by the `PreToolUse` policy hook in `.claude/settings.json`. You have no storage access.
+- **retrieval (`retrieval`):** Read-only semantic/keyword search. Classification ceiling `internal` and project scope `proj-lessons` are enforced by the `PreToolUse` policy hook in `.claude/settings.json`. You have no storage access. The storage and retrieval servers also check `calling_role` against their `allow-list.json` and refuse calls without it.
 - **On refusal:** If any call is refused, stop that action and report the tool, the exact error, and what you were trying to do.
 
 ## Orchestration Context
