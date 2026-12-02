@@ -11,6 +11,7 @@ services:
 
   dev:
     build: .
+    image: chessmind-harness
     init: true
     stdin_open: true
     tty: true

@@ -335,14 +335,14 @@ The planner, implementer and reviewer reach the storage and retrieval servers th
 .\scripts\run-agent.ps1 tester
 ```
 
-Override the image (default `chessmind`) with `AGENT_IMAGE`, and the harness container name with `HARNESS_CONTAINER`:
+Override the image (default `chessmind-harness`) with `AGENT_IMAGE`, and the harness container name with `HARNESS_CONTAINER`:
 
 ```bash
-AGENT_IMAGE=chessmind:dev HARNESS_CONTAINER=my-harness ./scripts/run-agent.sh reviewer
+AGENT_IMAGE=chessmind-harness:dev HARNESS_CONTAINER=my-harness ./scripts/run-agent.sh reviewer
 ```
 
 ```powershell
-$env:AGENT_IMAGE = 'chessmind:dev'
+$env:AGENT_IMAGE = 'chessmind-harness:dev'
 .\scripts\run-agent.ps1 reviewer
 ```
 

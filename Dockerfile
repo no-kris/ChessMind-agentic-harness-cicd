@@ -131,7 +131,7 @@ RUN sed -i 's/\r$//' /root/.claude/statusline.sh \
 # --- Claude Code user configuration (course skills and agents) ---
 RUN mkdir -p /root/.claude/skills /root/.claude/agents
 COPY skills/ /root/.claude/skills/
-COPY agents/ /root/.claude/agents/
+COPY .claude/agents/ /root/.claude/agents/
 
 # --- Workspace content ---
 # Copied so the environment works without a bind mount. When /workspace is
@@ -149,7 +149,7 @@ COPY CLAUDE.md /workspace/CLAUDE.md
 #   docs/adr            Architecture Decision Records checked by eval tests
 #   logs                runtime audit logs from storage/retrieval MCP servers
 #   .memory/reference   persistent agent memory mount point
-# Default image tag used by scripts/run-agent.sh and run-agent.ps1: chessmind
+# Default image tag used by scripts/run-agent.sh and run-agent.ps1: chessmind-harness
 # (set AGENT_IMAGE to override).
 RUN mkdir -p \
     /workspace/mcp-servers/storage \

@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$Image = if ($env:AGENT_IMAGE) { $env:AGENT_IMAGE } else { 'chessmind' }
+$Image = if ($env:AGENT_IMAGE) { $env:AGENT_IMAGE } else { 'chessmind-harness' }
 $HarnessContainer = if ($env:HARNESS_CONTAINER) { $env:HARNESS_CONTAINER } else { 'chessmind-harness' }
 $Network = 'chessmind-net'
 

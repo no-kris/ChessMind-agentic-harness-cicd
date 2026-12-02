@@ -20,7 +20,7 @@ The dev container provides Python 3.13, uv, Node 22, Stockfish, and Claude Code.
 ### 1. Build the image
 
 ```bash
-docker build -t chessmind .
+docker build -t chessmind-harness .
 ```
 
 ### 2. Run the container
@@ -34,7 +34,7 @@ docker run -it --rm `
   -p 8000:8000 `
   -p 5173:5173 `
   --env-file backend/.env `
-  chessmind
+  chessmind-harness
 ```
 
 - `-v "$(PWD)":/workspace` mounts the repo so edits on the host show up in the container.

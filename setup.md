@@ -10,7 +10,7 @@
 ### Build Command
 Build the custom Docker image locally:
 ```bash
-docker build -t chessmind .
+docker build -t chessmind-harness .
 ```
 
 ### Start the egress proxy
@@ -61,7 +61,7 @@ docker run -it --rm --network chessmind-net \
   -v chessmind-node-modules:/workspace/frontend/node_modules \
   -v chessmind-venv:/opt/venv \
   -p 8000:8000 -p 5173:5173 \
-  chessmind
+  chessmind-harness
 ```
 
 #### Option B: Windows (PowerShell)
@@ -79,7 +79,7 @@ docker run -it --rm --network chessmind-net `
   -v chessmind-node-modules:/workspace/frontend/node_modules `
   -v chessmind-venv:/opt/venv `
   -p 8000:8000 -p 5173:5173 `
-  chessmind
+  chessmind-harness
 ```
 
 #### Option C: Docker Compose

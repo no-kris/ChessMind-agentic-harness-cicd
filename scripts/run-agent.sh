@@ -23,7 +23,7 @@ set -euo pipefail
 ROLE_ARG="${1:?Usage: run-agent.sh <role> [command...]}"
 shift
 
-IMAGE="${AGENT_IMAGE:-chessmind}"
+IMAGE="${AGENT_IMAGE:-chessmind-harness}"
 HARNESS_CONTAINER="${HARNESS_CONTAINER:-chessmind-harness}"
 NETWORK="chessmind-net"
 
