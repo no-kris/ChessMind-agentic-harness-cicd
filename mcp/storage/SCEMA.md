@@ -11,6 +11,10 @@ Runtime files:
 
 The server exposes five named operations. It does **not** expose raw SQL.
 
+## Allow-list
+
+`allow-list.json` in this directory declares which pipeline roles may call each operation, per `docs/governance-policy.md`: `write_entry` implementer; `read_entry` planner; `list_entries` planner and implementer; `update_entry` and `delete_entry` no role. The server does not load it. Enforcement comes from each agent's frontmatter and the memory-policy hook; `eval/chessmind/test_mcp_allowlists.py` keeps the file in step with both.
+
 ## Classification rules
 
 Allowed classification vocabulary:

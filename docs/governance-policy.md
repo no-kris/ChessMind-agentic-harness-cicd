@@ -33,7 +33,7 @@ A pipeline subagent's tool call has to pass every layer that applies to it:
 3. **Memory-policy hook.** `.claude/hooks/enforce-memory-policy.sh` runs before every `mcp__storage__*` and `mcp__retrieval__*` call. It denies any `project_id` other than `proj-lessons`, any retrieval `classification_ceiling` above `internal`, and any `write_entry` that is classified above `internal` or has an empty or `unknown` `calling_role`. Every checked call is appended to `.memory/policy-audit.log`. The hook applies the same limits to every caller; it does not tell roles apart. It needs `jq`: without it (for example on a host outside the dev container), or if the hook errors or times out, the call is allowed and nothing is logged.
 4. **Storage server validation.** `mcp/storage/server.py` refuses writes classified `confidential` or `secret` and appends successful writes, updates and deletes to the storage audit log.
 
-The storage and retrieval servers (`mcp/storage/`, `mcp/retrieval/`) do not authenticate callers and have no per-role allow-list. `calling_role` is self-reported. Per-role access to them therefore rests on layer 1 (frontmatter) alone. Layers 3 and 4 apply the same project and classification limits to every caller.
+The storage and retrieval servers (`mcp/storage/`, `mcp/retrieval/`) do not authenticate callers, and `calling_role` is self-reported. Each directory holds an `allow-list.json` that declares this policy's per-role grants (storage operations; retrieval grant and ceiling), but the servers do not load it. Per-role access to them therefore rests on layer 1 (frontmatter) alone. `eval/chessmind/test_mcp_allowlists.py`, run in CI, fails if an allow-list disagrees with the agent frontmatter or the eval grant table. Layers 3 and 4 apply the same project and classification limits to every caller.
 
 The human's main session is not bound by subagent frontmatter and sees all five coursetools servers (decision-010).
 
@@ -240,7 +240,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: reviewer
 
-**Version:** v1.2.0  
+**Version:** v1.3.0  
 **Defined in:** `.claude/agents/reviewer.md` (coursetools role `reviewer`)
 
 ### MCP server and operation access
@@ -340,5 +340,4 @@ Open issues found while writing this version. Each needs a human decision or a f
 - **position-builder scope mismatch.** Its description names `backend/tests/fixtures/scenarios.json`; its body says write only `positions.json`.
 - **Instruction-only rules.** Freezing `red-proof.md` and its test files after G1, writing only to the current run directory, and the non-pipeline agents' write limits are not enforced by any tool.
 - **Code default drift.** `DEFAULT_ALLOWLIST` in `mcp/tools_server.py` (used only if `mcp/roles.allowlist.json` is missing) has no `file_sha256` entry, so the tester would lose it.
-- **Course-template leftovers.** `mcp-servers/` (sample servers with a project-manager allow-list, not registered in `.mcp.json`) still describes the old layout.
 - **Lint conflict.** Decision-009 removed lint from the pipeline, but `.memory/knowledge/coding-standards.md` and `testing-standards.md` still require `ruff check`. A human must update the knowledge standards.

@@ -11,6 +11,10 @@ Reference corpus:
 
 The server exposes one named operation: `retrieve`.
 
+## Allow-list
+
+`allow-list.json` in this directory declares which pipeline roles may call `retrieve`, and at what ceiling, per `docs/governance-policy.md`: planner and reviewer at `internal`; orchestrator, tester and implementer denied. The server does not load it. Enforcement comes from each agent's frontmatter and the memory-policy hook (which caps every ceiling at `internal`); `eval/chessmind/test_mcp_allowlists.py` keeps the file in step with both.
+
 ## Indexing
 
 At startup, the server:
@@ -103,7 +107,7 @@ Alternative implemented: `semantic`
 The core path uses paragraph chunking because it is simple, fast, and stable for the included short corpus. Semantic chunking is available with:
 
 ```bash
-python3 mcp-servers/retrieval/server.py --port 8002 --chunking semantic
+python3 mcp/retrieval/server.py --port 8002 --chunking semantic
 ```
 
 Semantic chunking can improve precision for multi-topic documents, but it is slower because it embeds every sentence during indexing and adds a boundary-threshold tuning knob. Use `scripts/run-retrieval-comparison.sh` and update `docs/retrieval-quality-report.md` before changing the default.

@@ -39,7 +39,7 @@ jobs:
           # Files that affect agent behavior, tool contracts, evals, or governance.
           # Course paths, plus ChessMind's agents (.claude/), MCP tool server and
           # scopes (mcp/), memory scope, and ChessMind routing map.
-          if echo "$CHANGED" | grep -qE '^(\.agents/|\.skills/|mcp-servers/|mcp/|\.claude/|\.memory/SCOPE\.md|eval/|docs/governance-policy\.md|docs/routing-and-tool-grant-map\.md|docs/chessmind-routing-and-tool-grant-map\.md|scripts/run-agent\.(sh|ps1))'; then
+          if echo "$CHANGED" | grep -qE '^(\.agents/|\.skills/|mcp/|\.claude/|\.memory/SCOPE\.md|eval/|docs/governance-policy\.md|docs/routing-and-tool-grant-map\.md|docs/chessmind-routing-and-tool-grant-map\.md|scripts/run-agent\.(sh|ps1))'; then
             echo "requires-governed-check=true" >> "$GITHUB_OUTPUT"
           else
             echo "requires-governed-check=false" >> "$GITHUB_OUTPUT"
@@ -48,7 +48,7 @@ jobs:
           # Policy/access-control-relevant files.
           # Course allow-lists, plus ChessMind's write scopes, role allow-list,
           # Claude settings and memory-policy hooks.
-          if echo "$CHANGED" | grep -qE '^(docs/governance-policy\.md|mcp-servers/.*/allow-list\.json|mcp/write_scopes\.json|mcp/roles\.allowlist\.json|\.claude/settings\.json|\.claude/hooks/|scripts/run-agent\.(sh|ps1)|\.skills/)'; then
+          if echo "$CHANGED" | grep -qE '^(docs/governance-policy\.md|mcp/(storage|retrieval)/allow-list\.json|mcp/write_scopes\.json|mcp/roles\.allowlist\.json|\.claude/settings\.json|\.claude/hooks/|scripts/run-agent\.(sh|ps1)|\.skills/)'; then
             echo "touches-policy=true" >> "$GITHUB_OUTPUT"
           else
             echo "touches-policy=false" >> "$GITHUB_OUTPUT"
@@ -205,7 +205,7 @@ jobs:
             ${{ env.IMAGE }} \
             bash -c '
               rc=0
-              python -m pytest eval/chessmind/test_artifact_checks.py eval/chessmind/test_gate_and_rubric_integration.py \
+              python -m pytest eval/chessmind/test_artifact_checks.py eval/chessmind/test_gate_and_rubric_integration.py eval/chessmind/test_mcp_allowlists.py \
                 -v -p no:cacheprovider \
                 --json-report --json-report-file=/reports/chessmind-harness-report.json || rc=1
               (cd backend && uv run --frozen pytest -q -p no:cacheprovider \

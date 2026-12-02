@@ -136,7 +136,7 @@ COPY .claude/agents/ /root/.claude/agents/
 # --- Workspace content ---
 # Copied so the environment works without a bind mount. When /workspace is
 # bind-mounted at runtime, the host copy wins and students edit it directly.
-COPY mcp-servers/ /workspace/mcp-servers/
+COPY mcp/ /workspace/mcp/
 COPY scripts/ /workspace/scripts/
 COPY docs/ /workspace/docs/
 COPY eval/ /workspace/eval/
@@ -152,8 +152,6 @@ COPY CLAUDE.md /workspace/CLAUDE.md
 # Default image tag used by scripts/run-agent.sh and run-agent.ps1: chessmind-harness
 # (set AGENT_IMAGE to override).
 RUN mkdir -p \
-    /workspace/mcp-servers/storage \
-    /workspace/mcp-servers/retrieval \
     /workspace/.agents \
     /workspace/.skills \
     /workspace/.memory/reference \
@@ -178,8 +176,7 @@ RUN echo 'export PS1="ai-course:\w# "' >> /root/.bashrc && \
     echo 'alias python="python3"' >> /root/.bashrc && \
     echo 'alias py="python3"' >> /root/.bashrc && \
     echo 'alias pip="pip3"' >> /root/.bashrc && \
-    echo 'alias ports="lsof -i -P -n"' >> /root/.bashrc && \
-    echo 'alias mcp-servers="find /workspace/mcp-servers -maxdepth 3 -type f | sort"' >> /root/.bashrc
+    echo 'alias ports="lsof -i -P -n"' >> /root/.bashrc
 
 EXPOSE 8000 5173
 
