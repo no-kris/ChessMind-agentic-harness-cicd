@@ -54,8 +54,8 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 | Checkpoint | Owner | Rule |
 |---|---|---|
 | H1 spec approval | Human | Nothing proceeds without approval; a rejected spec goes back to the planner. |
-| G1 red proof | Orchestrator | `red-proof.md` must hold the verbatim failing output and every new test file in full. No failing output: the run fails, the implementer is never invoked, escalate to the human. If only the file copies are missing, the orchestrator re-requests them from the tester. |
-| G2 green intact | Orchestrator | pytest exit 0 (plus `npm run build` exit 0 if frontend files changed), every test file identical to its copy in `red-proof.md`, and no new test files. A changed test file is a hard failure. |
+| G1 red proof | Orchestrator | `red-proof.md` must hold the verbatim failing output and the sha256 digest of every new test file (no test code). No failing output: the run fails, the implementer is never invoked, escalate to the human. If only the digests are missing, the orchestrator re-requests them from the tester. |
+| G2 green intact | Orchestrator | pytest exit 0 (plus `npm run build` exit 0 if frontend files changed), every test file's sha256 matching its digest in `red-proof.md` (as reported by the tester), and no new test files. A changed test file is a hard failure. |
 | G3 review | Reviewer, enforced by the orchestrator | `review.md` verdict is exactly `pass` or `reject`, with file:line findings. |
 | H2 commit and merge | Human | Agents never commit or merge. |
 
@@ -67,145 +67,221 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: orchestrator
 
-**Agent file:** `.claude/agents/orchestrator.md` (v1.2.0)  
-**coursetools role:** `orchestrator`
+**Version:** v1.3.0  
+**Defined in:** `.claude/agents/orchestrator.md` (coursetools role `orchestrator`)
 
-### Tool access
+### MCP server and operation access
 
-| Tool | Server | Granted | Justification / Denial reason |
-|---|---|---|---|
-| Task | built-in | YES | Delegates each stage to the pipeline subagents. Not limited to pipeline agents (see Known gaps). |
-| file_read | coursetools | YES | Reads stage outputs to enforce G1 and G2. |
-| file_write | coursetools | YES | Writes the run log only (see write scope). |
-| git_status | coursetools | YES | Records the baseline and checks for unexpected changes. |
-| codebase_search | coursetools | NO | Not needed to coordinate; reading named run files is enough. |
-| file_sha256 | coursetools | NO | Not granted; see Known gaps for the G1/G2 hashing consequence. |
-| test_runner | coursetools | NO | The orchestrator enforces gates on the tester's evidence and never re-runs a stage. |
-| shell | coursetools | NO | Denied to every role. |
-| retrieve | retrieval | NO | Coordination does not need lessons. |
-| list_entries, read_entry, write_entry, update_entry, delete_entry | storage | NO | The orchestrator does not touch stored project state. |
-| Edit | built-in | NO | All writes go through scoped `file_write`. |
-
-**Write scope:** `docs/orchestrator-runs/*/log.md` (`write`).
-
-**Limits:** Never writes code, tests or specs. If a stage output is missing, it re-requests that role and never does the work itself.
-
-## Role: planner
-
-**Agent file:** `.claude/agents/planner.md` (v1.1.0)  
-**coursetools role:** `planner`
-
-### Tool access
-
-| Tool | Server | Granted | Justification / Denial reason |
-|---|---|---|---|
-| file_read | coursetools | YES | Reads the code, `CLAUDE.md` and the project plan to write the spec. |
-| codebase_search | coursetools | YES | Finds the files a goal touches. |
-| file_write | coursetools | YES | Writes `spec.md` only. |
-| git_status | coursetools | NO | Not needed to plan. |
-| test_runner, file_sha256 | coursetools | NO | The planner does not run commands. |
-| shell | coursetools | NO | Denied to every role. |
-| retrieve | retrieval | YES | Retrieves prior lessons (`proj-lessons`, ceiling `internal`). |
-| list_entries, read_entry | storage | YES | Reads stored lessons in `proj-lessons`. |
-| write_entry, update_entry, delete_entry | storage | NO | The planner reads lessons but does not change stored state. |
-| Edit | built-in | NO | All writes go through scoped `file_write`. |
-
-**Write scope:** `docs/orchestrator-runs/*/spec.md` (`write`).
-
-**Limits:** Writes no code and runs no commands. Cites `source_document` + `chunk_index` or `entry_id` for every lesson it uses.
-
-## Role: tester
-
-**Agent file:** `.claude/agents/backend-tester.md` (v1.2.0)  
-**coursetools role:** `tester`
-
-### Tool access
-
-| Tool | Server | Granted | Justification / Denial reason |
-|---|---|---|---|
-| file_read | coursetools | YES | Reads the spec, code and testing standards. |
-| file_write | coursetools | YES | Writes new tests and its gate reports only. |
-| git_status | coursetools | YES | Confirms that only new test files were added. |
-| test_runner | coursetools | YES | Proves red before the build and green after it. Runs fixed commands only: `uv run pytest` for a `pyproject.toml` project; for a `package.json` project, `npm install --no-audit --no-fund` (unless `install: false`) then `npm test`, or `npm run build` with `suite: "build"`. The pipeline uses `uv run pytest` and, when frontend files changed, `npm run build`. No lint (decision-009). |
-| file_sha256 | coursetools | YES | Lets the tester record raw-byte digests of test files. No current instruction uses it: G2 compares file contents with the copies in `red-proof.md`. |
-| codebase_search | coursetools | NO | Works from the files named in the spec. |
-| shell | coursetools | NO | Denied to every role. |
-| retrieve | retrieval | NO | Tests come from the spec, not from lessons. |
-| all storage operations | storage | NO | The tester reports results but does not read or change stored state. |
-| Edit | built-in | NO | Existing tests must never be edited. |
-
-**Write scope:** `backend/tests/**` (`untracked`), `docs/orchestrator-runs/*/red-proof.md` (`write`), `docs/orchestrator-runs/*/green-report-round-*.md` (`create`), `docs/iteration-log-test-author.md` (`write`).
-
-**Limits:** Never edits existing tests, `backend/app/`, config or other docs. Never changes `red-proof.md` or its new test files after G1 (instruction-only: the `write` and `untracked` scopes allow it, and the G2 content comparison is the backstop). The server refuses edits only to git-tracked tests. Never installs Stockfish.
-
-## Role: implementer
-
-**Agent file:** `.claude/agents/endpoint-builder.md` (v1.2.0)  
-**coursetools role:** `implementer`
-
-### Tool access
-
-| Tool | Server | Granted | Justification / Denial reason |
-|---|---|---|---|
-| file_read | coursetools | YES | Reads the spec, red tests and existing code. |
-| codebase_search | coursetools | YES | Finds the code the new endpoint plugs into. |
-| file_write | coursetools | YES | Creates new production files only. |
-| git_status | coursetools | YES | Confirms that no tracked file was modified. |
-| test_runner | coursetools | NO | Test results come only from the tester; the implementer claims none. |
-| file_sha256 | coursetools | NO | Not needed to build. |
-| shell | coursetools | NO | Denied to every role. |
-| retrieve | retrieval | NO | Prior lessons reach the implementer through the planner's spec. |
-| list_entries | storage | YES | Checks for a duplicate lesson before writing. |
-| write_entry | storage | YES | Records one lesson per run (`proj-lessons`, `entry_type: lesson`, classification `internal` or `public`, `calling_role: implementer`). |
-| read_entry | storage | NO | Lessons reach the implementer through the spec. |
-| update_entry, delete_entry | storage | NO | Lessons are append-only for subagents; an implementer with delete access could silently remove state other roles depend on. |
-| Edit | built-in | NO | Existing files must never be modified. |
-
-**Write scope:** `backend/app/api/**` (`untracked`), `backend/app/services/**` (`untracked`), `docs/orchestrator-runs/*/implementer-log.md` (`write`), `docs/iteration-log-endpoint-builder.md` (`write`).
-
-**Limits:** Never writes tests, never modifies existing `app/` files, never touches `.env`, never hardcodes keys, never stores secrets. The server protects only git-tracked files; an untracked file under `backend/app/api/**` or `backend/app/services/**` can be overwritten.
-
-## Role: reviewer
-
-**Agent file:** `.claude/agents/reviewer.md` (v1.2.0)  
-**coursetools role:** `reviewer`
-
-### Tool access
-
-| Tool | Server | Granted | Justification / Denial reason |
-|---|---|---|---|
-| file_read | coursetools | YES | Reads the spec, code, tests and gate reports. |
-| codebase_search | coursetools | YES | Checks that the code matches the spec across files. |
-| file_write | coursetools | YES | Writes `review.md` only. |
-| git_status | coursetools | YES | Sees exactly what the build changed. |
-| test_runner | coursetools | NO | The reviewer judges the tester's evidence and never re-runs a stage. |
-| file_sha256 | coursetools | NO | Not granted. |
-| shell | coursetools | NO | Denied to every role. A reviewer `shell` call blocks the rubric judge (`eval/chessmind/test_gate_and_rubric_integration.py`). |
-| retrieve | retrieval | YES | Checks the build against relevant prior lessons (`proj-lessons`, ceiling `internal`). |
-| all storage operations | storage | NO | A review role that can change state could alter the work it is supposed to judge independently. |
-| Edit | built-in | NO | The reviewer never fixes what it judges. |
-
-**Write scope:** `docs/orchestrator-runs/*/review.md` (`write`).
-
-**Limits:** Findings are file:line + the violated spec statement + a direction, never a patch. Never softens findings. Rejects count toward the round budget.
-
-## Common settings for all pipeline roles
+| Operation       | Server      | Granted | Justification / Denial reason                                                                                                 |
+|-----------------|-------------|---------|-------------------------------------------------------------------------------------------------------------------------------|
+| write_entry     | storage     | NO      | Least privilege: coordinating stages and enforcing gates records evidence in `log.md`, not in storage                         |
+| read_entry      | storage     | NO      | Least privilege: coordination does not use stored lessons                                                                     |
+| list_entries    | storage     | NO      | Least privilege: coordination does not use stored lessons                                                                     |
+| update_entry    | storage     | NO      | Least privilege: no pipeline job edits stored entries; left to humans                                                         |
+| delete_entry    | storage     | NO      | Least privilege: no pipeline job removes stored entries; left to humans                                                       |
+| retrieve        | retrieval   | NO      | Least privilege: coordination does not use lessons; the planner brings them into the spec                                     |
+| file_read       | coursetools | YES     | Reads stage outputs to enforce G1 and G2                                                                                      |
+| file_write      | coursetools | YES     | Writes the run log only: `docs/orchestrator-runs/*/log.md` (`write`)                                                          |
+| git_status      | coursetools | YES     | Records the baseline and checks for unexpected changes                                                                        |
+| codebase_search | coursetools | NO      | Least privilege: gates are enforced on named run files, so no search is needed                                                |
+| file_sha256     | coursetools | NO      | Least privilege: the defined job enforces G2 on the tester's reported digests and does not hash files itself (see Known gaps) |
+| test_runner     | coursetools | NO      | Least privilege: the job enforces gates on the tester's evidence and never re-runs a stage                                    |
+| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                               |
+| Task            | built-in    | YES     | Delegates each stage to the pipeline subagents; not limited to pipeline agents (see Known gaps)                               |
+| Edit            | built-in    | NO      | Least privilege: the job writes only `log.md`, through scoped `file_write`                                                    |
 
 ### Skill activation scope
 
-No pipeline role is granted any skill. The skills in `skills/` (`check-gmail`, `rebuild-and-deploy`, `send-email`, `send-slack-message`, `summarize-session`) are course-template skills for the human's session and are not part of the pipeline. The verifier skill was deleted (decision-009).
+| Skill                                       | Activation permitted | Reason if denied                                                                              |
+|---------------------------------------------|----------------------|-----------------------------------------------------------------------------------------------|
+| summarize-session                           | NO                   | Least privilege: the orchestrator reports through its own run artifact, not a session summary |
+| check-gmail, send-email, send-slack-message | NO                   | Least privilege: email and Slack are outside the orchestrator's job                           |
+| rebuild-and-deploy                          | NO                   | Least privilege: publishing the image is a human action, not part of the orchestrator's job   |
 
 ### Data classification ceiling
 
-**Maximum level:** internal, for every role.  
-**Enforced by:** the memory-policy hook (retrieval ceiling and storage write classification) and the storage server (no `confidential` or `secret` writes).  
-**Reason:** No pipeline stage needs confidential data. Secrets (credentials, tokens, API keys, PII) are never written anywhere, per the write policy in `CLAUDE.md`. Storage reads have no ceiling check of their own; they are safe only because writes are capped at `internal`.
+**Maximum level:** internal  
+**Reason:** Orchestrator has no storage or retrieval access and reads only run files and the repository.
 
 ### Autonomy level
 
-Every pipeline agent carries `autonomy: high` in its frontmatter. This is a documentation label only: Claude Code does not act on it, and whether a stage prompts is set by the session's permission mode and allow/deny rules. Human control comes from the checkpoints (H1 before any test or code is written, H2 before anything is committed, and the escalations listed above).
+**Level:** high (frontmatter label only; Claude Code does not act on it)  
+**Conditions for human checkpoint:** H1 spec approval before the tester starts; G1 failure, a changed or new test file at G2, round 3 still red or rejected, or an environment problem escalates to the human and stops the run; H2 commit and merge are always human.  
+**Reason:** Orchestrator coordinates every stage and its `Task` grant is not limited to pipeline agents, so human gates bound what a run can do. It never writes code, tests or specs, and re-requests a missing stage output instead of doing the work itself.
 
-### Container permissions
+## Role: planner
+
+**Version:** v1.1.0  
+**Defined in:** `.claude/agents/planner.md` (coursetools role `planner`)
+
+### MCP server and operation access
+
+| Operation       | Server      | Granted | Justification / Denial reason                                                               |
+|-----------------|-------------|---------|---------------------------------------------------------------------------------------------|
+| write_entry     | storage     | NO      | Least privilege: planning reads lessons; it does not record them                            |
+| read_entry      | storage     | YES     | Planner reads stored lessons in `proj-lessons`                                              |
+| list_entries    | storage     | YES     | Planner finds stored lessons in `proj-lessons`                                              |
+| update_entry    | storage     | NO      | Least privilege: no pipeline job edits stored entries; left to humans                       |
+| delete_entry    | storage     | NO      | Least privilege: no pipeline job removes stored entries; left to humans                     |
+| retrieve        | retrieval   | YES     | Planner retrieves prior lessons (`proj-lessons`, ceiling `internal`)                        |
+| file_read       | coursetools | YES     | Reads the code, `CLAUDE.md` and the project plan to write the spec                          |
+| file_write      | coursetools | YES     | Writes the spec only: `docs/orchestrator-runs/*/spec.md` (`write`)                          |
+| codebase_search | coursetools | YES     | Finds the files a goal touches                                                              |
+| git_status      | coursetools | NO      | Least privilege: the spec is built from the code and lessons, not from working-tree changes |
+| file_sha256     | coursetools | NO      | Least privilege: the planner runs no commands and checks no file integrity                  |
+| test_runner     | coursetools | NO      | Least privilege: the planner writes no code and runs no commands                            |
+| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role             |
+| Edit            | built-in    | NO      | Least privilege: the job writes only `spec.md`, through scoped `file_write`                 |
+
+### Skill activation scope
+
+| Skill                                       | Activation permitted | Reason if denied                                                                         |
+|---------------------------------------------|----------------------|------------------------------------------------------------------------------------------|
+| summarize-session                           | NO                   | Least privilege: the planner reports through its own run artifact, not a session summary |
+| check-gmail, send-email, send-slack-message | NO                   | Least privilege: email and Slack are outside the planner's job                           |
+| rebuild-and-deploy                          | NO                   | Least privilege: publishing the image is a human action, not part of the planner's job   |
+
+### Data classification ceiling
+
+**Maximum level:** internal  
+**Reason:** Planner retrieves at ceiling `internal`; the memory-policy hook refuses any higher ceiling. Storage reads have no ceiling check of their own and are safe only because writes are capped at `internal`.
+
+### Autonomy level
+
+**Level:** high (frontmatter label only; Claude Code does not act on it)  
+**Conditions for human checkpoint:** Every spec goes to the human for approval (H1) before any test or code is written; a rejected spec comes back to the planner. On a refused tool call it stops and reports.  
+**Reason:** The spec drives every later stage, so it is the one output a human always approves. The planner writes no code and runs no commands, and cites `source_document` + `chunk_index` or `entry_id` for every lesson it uses.
+
+## Role: tester
+
+**Version:** v1.3.0  
+**Defined in:** `.claude/agents/backend-tester.md` (coursetools role `tester`)
+
+### MCP server and operation access
+
+| Operation       | Server      | Granted | Justification / Denial reason                                                                                                                                                                                                                 |
+|-----------------|-------------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| write_entry     | storage     | NO      | Least privilege: the tester reports results in run files, not in storage                                                                                                                                                                      |
+| read_entry      | storage     | NO      | Least privilege: tests derive from the spec and testing standards, not from stored lessons                                                                                                                                                    |
+| list_entries    | storage     | NO      | Least privilege: tests derive from the spec and testing standards, not from stored lessons                                                                                                                                                    |
+| update_entry    | storage     | NO      | Least privilege: no pipeline job edits stored entries; left to humans                                                                                                                                                                         |
+| delete_entry    | storage     | NO      | Least privilege: no pipeline job removes stored entries; left to humans                                                                                                                                                                       |
+| retrieve        | retrieval   | NO      | Least privilege: tests derive from the spec and testing standards, not from lessons                                                                                                                                                           |
+| file_read       | coursetools | YES     | Reads the spec, code and testing standards                                                                                                                                                                                                    |
+| file_write      | coursetools | YES     | Writes new tests and its reports only: `backend/tests/**` (`untracked`), `red-proof.md` (`write`), `green-report-round-*.md` (`create`), `docs/iteration-log-test-author.md` (`write`)                                                        |
+| git_status      | coursetools | YES     | Confirms that only new test files were added                                                                                                                                                                                                  |
+| test_runner     | coursetools | YES     | Proves red before the build and green after it: `uv run pytest`, plus `npm run build` (`suite: "build"`) when frontend files changed; for a `package.json` path it also runs `npm install`, and `npm test` by default. No lint (decision-009) |
+| file_sha256     | coursetools | YES     | Records the sha256 of each new test file in `red-proof.md` and re-hashes them for G2, so test code is not pasted into reports                                                                                                                 |
+| codebase_search | coursetools | NO      | Least privilege: the spec names the files to test and `file_read` covers known paths                                                                                                                                                          |
+| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                                                                                                                                               |
+| Edit            | built-in    | NO      | Least privilege: the job creates new tests only and never edits existing ones                                                                                                                                                                 |
+
+### Skill activation scope
+
+| Skill                                       | Activation permitted | Reason if denied                                                                        |
+|---------------------------------------------|----------------------|-----------------------------------------------------------------------------------------|
+| summarize-session                           | NO                   | Least privilege: the tester reports through its own run artifact, not a session summary |
+| check-gmail, send-email, send-slack-message | NO                   | Least privilege: email and Slack are outside the tester's job                           |
+| rebuild-and-deploy                          | NO                   | Least privilege: publishing the image is a human action, not part of the tester's job   |
+
+### Data classification ceiling
+
+**Maximum level:** internal  
+**Reason:** Tester has no storage or retrieval access and needs only the spec, the code and the testing standards.
+
+### Autonomy level
+
+**Level:** high (frontmatter label only; Claude Code does not act on it)  
+**Conditions for human checkpoint:** Stops and escalates if the baseline is already failing or `STOCKFISH_PATH` is missing (never installs Stockfish). Its red proof is checked at G1 and its green run at G2 by the orchestrator. On a refused tool call it stops and reports.  
+**Reason:** The tests are the contract the build must meet. The server refuses edits only to git-tracked tests; not changing `red-proof.md` or the new test files after G1 is instruction-only, with the G2 sha256 comparison as the backstop. It never edits `backend/app/`, config or other docs.
+
+## Role: implementer
+
+**Version:** v1.2.0  
+**Defined in:** `.claude/agents/endpoint-builder.md` (coursetools role `implementer`)
+
+### MCP server and operation access
+
+| Operation       | Server      | Granted | Justification / Denial reason                                                                                                                                                    |
+|-----------------|-------------|---------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| write_entry     | storage     | YES     | Implementer records one lesson per run (`proj-lessons`, `entry_type: lesson`, `internal` or `public`, `calling_role: implementer`)                                               |
+| read_entry      | storage     | NO      | Least privilege: the duplicate check needs only titles from `list_entries`; lessons reach the build through the spec                                                             |
+| list_entries    | storage     | YES     | Implementer checks for a duplicate lesson before writing                                                                                                                         |
+| update_entry    | storage     | NO      | Least privilege: the job records new lessons and never edits them (append-only)                                                                                                  |
+| delete_entry    | storage     | NO      | Least privilege: the job records new lessons and never removes them (append-only)                                                                                                |
+| retrieve        | retrieval   | NO      | Least privilege: prior lessons reach the build through the planner's spec                                                                                                        |
+| file_read       | coursetools | YES     | Reads the spec, red tests and existing code                                                                                                                                      |
+| file_write      | coursetools | YES     | Creates new production files only: `backend/app/api/**` and `backend/app/services/**` (`untracked`), `implementer-log.md` and `docs/iteration-log-endpoint-builder.md` (`write`) |
+| codebase_search | coursetools | YES     | Finds the code the new endpoint plugs into                                                                                                                                       |
+| git_status      | coursetools | YES     | Confirms that no tracked file was modified                                                                                                                                       |
+| file_sha256     | coursetools | NO      | Least privilege: building new files needs no file hashing                                                                                                                        |
+| test_runner     | coursetools | NO      | Least privilege: test results come only from the tester; the implementer claims none                                                                                             |
+| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                                                                                  |
+| Edit            | built-in    | NO      | Least privilege: the job creates new files only and never modifies existing ones                                                                                                 |
+
+### Skill activation scope
+
+| Skill                                       | Activation permitted | Reason if denied                                                                             |
+|---------------------------------------------|----------------------|----------------------------------------------------------------------------------------------|
+| summarize-session                           | NO                   | Least privilege: the implementer reports through its own run artifact, not a session summary |
+| check-gmail, send-email, send-slack-message | NO                   | Least privilege: email and Slack are outside the implementer's job                           |
+| rebuild-and-deploy                          | NO                   | Least privilege: publishing the image is a human action, not part of the implementer's job   |
+
+### Data classification ceiling
+
+**Maximum level:** internal  
+**Reason:** Implementer writes lessons classified `internal` or `public` only; the memory-policy hook and the storage server refuse anything higher. Secrets (credentials, tokens, API keys, PII) are never written anywhere, per the write policy in `CLAUDE.md`.
+
+### Autonomy level
+
+**Level:** high (frontmatter label only; Claude Code does not act on it)  
+**Conditions for human checkpoint:** Stops on a missing dependency. Each build counts toward the 3-round budget (decision-008); round 3 still red or rejected escalates to the human. Nothing it writes is committed without H2.  
+**Reason:** The server protects only git-tracked files, so an untracked file under `backend/app/api/**` or `backend/app/services/**` can be overwritten. It never writes tests, never modifies existing `app/` files, never touches `.env` and never hardcodes keys.
+
+## Role: reviewer
+
+**Version:** v1.2.0  
+**Defined in:** `.claude/agents/reviewer.md` (coursetools role `reviewer`)
+
+### MCP server and operation access
+
+| Operation       | Server      | Granted | Justification / Denial reason                                                                                                         |
+|-----------------|-------------|---------|---------------------------------------------------------------------------------------------------------------------------------------|
+| write_entry     | storage     | NO      | Least privilege: judging a build records findings in `review.md`, not in storage                                                      |
+| read_entry      | storage     | NO      | Least privilege: the reviewer gets prior lessons through `retrieve`                                                                   |
+| list_entries    | storage     | NO      | Least privilege: the reviewer gets prior lessons through `retrieve`                                                                   |
+| update_entry    | storage     | NO      | Least privilege: no pipeline job edits stored entries; left to humans                                                                 |
+| delete_entry    | storage     | NO      | Least privilege: no pipeline job removes stored entries; left to humans                                                               |
+| retrieve        | retrieval   | YES     | Reviewer checks the build against prior lessons (`proj-lessons`, ceiling `internal`)                                                  |
+| file_read       | coursetools | YES     | Reads the spec, code, tests and gate reports                                                                                          |
+| file_write      | coursetools | YES     | Writes the verdict only: `docs/orchestrator-runs/*/review.md` (`write`)                                                               |
+| codebase_search | coursetools | YES     | Checks that the code matches the spec across files                                                                                    |
+| git_status      | coursetools | YES     | Sees exactly what the build changed                                                                                                   |
+| file_sha256     | coursetools | NO      | Least privilege: test integrity is checked at G2 before review; the reviewer judges content against the spec                          |
+| test_runner     | coursetools | NO      | Least privilege: the job judges the tester's evidence and never re-runs a stage                                                       |
+| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role; a reviewer `shell` call also blocks the rubric judge |
+| Edit            | built-in    | NO      | Least privilege: the reviewer never fixes what it judges                                                                              |
+
+### Skill activation scope
+
+| Skill                                       | Activation permitted | Reason if denied                                                                          |
+|---------------------------------------------|----------------------|-------------------------------------------------------------------------------------------|
+| summarize-session                           | NO                   | Least privilege: the reviewer reports through its own run artifact, not a session summary |
+| check-gmail, send-email, send-slack-message | NO                   | Least privilege: email and Slack are outside the reviewer's job                           |
+| rebuild-and-deploy                          | NO                   | Least privilege: publishing the image is a human action, not part of the reviewer's job   |
+
+### Data classification ceiling
+
+**Maximum level:** internal  
+**Reason:** Reviewer retrieves at ceiling `internal`; the memory-policy hook refuses any higher ceiling. Judging internal work needs no confidential data.
+
+### Autonomy level
+
+**Level:** high (frontmatter label only; Claude Code does not act on it)  
+**Conditions for human checkpoint:** The verdict (exactly `pass` or `reject`) goes to the orchestrator (G3). Each reject counts toward the 3-round budget; a reject in round 3 escalates to the human.  
+**Reason:** A review role that can change state could alter the work it is supposed to judge independently. Findings are file:line + the violated spec statement + a direction, never a patch, and are never softened.
+
+## Container permissions (all roles)
 
 All agents run in the same development container (`docker-compose.yml`): the workspace is mounted read-write at `/workspace`, `.memory/knowledge` and `.memory/reference` are overlaid read-only, and outbound traffic goes through a filtering proxy. Per-role containers are not in use; role separation comes from the coursetools write scopes. CI containers mount the workspace read-only.
 
@@ -253,7 +329,7 @@ Neither script is called by CI or by the orchestrator; the pipeline's handoffs a
 
 Open issues found while writing this version. Each needs a human decision or a follow-up change; none is fixed by this policy.
 
-- **Orchestrator `Task` scope.** `Task` is not limited to pipeline agents; in HO-04 the orchestrator launched a built-in `Explore` agent with Bash and Read (calibration log, "Orchestrator reaches outside the pipeline"). Restrict `Task` to pipeline agents, or have `red-proof.md` carry hashes the orchestrator can check with its own tools.
+- **Orchestrator `Task` scope.** `Task` is not limited to pipeline agents; in HO-04 the orchestrator launched a built-in `Explore` agent with Bash and Read (calibration log, "Orchestrator reaches outside the pipeline"). `red-proof.md` now carries test-file digests instead of full copies, but the orchestrator still cannot check them itself: it relies on the tester's G2 comparison. Restrict `Task` to pipeline agents, or grant the orchestrator `file_sha256` so it can verify the digests directly.
 - **Stored lessons have no cleanup path.** Subagents cannot update or delete entries, and lessons from abandoned runs reach later planners (calibration log, "Leftover lessons reach later runs"). Cleanup is a human task with no documented procedure.
 - **Retrieval check passes vacuously.** `similarity_floor` passes when retrieval returns no vector scores (calibration log, "Retrieval mostly falls back to keywords").
 - **Image build broken.** `Dockerfile` `COPY agents/` points at a directory removed in `9aaf62f` (see Policy maintenance). Fix: remove the line or copy `.claude/agents/`.

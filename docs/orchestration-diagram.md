@@ -9,7 +9,7 @@ Sources: `.claude/agents/{orchestrator,planner,backend-tester,endpoint-builder,r
 [routing-and-tool-grant-map.md](routing-and-tool-grant-map.md), which the
 orchestrator treats as its full contract.
 
-Last updated: 2026-11-17.
+Last updated: 2026-12-02.
 
 ---
 
@@ -23,13 +23,13 @@ flowchart TD
     O1 --> P[Planner<br/>writes spec.md]
     P --> H1{{H1 — Human approves spec.md?}}
     H1 -- reject + notes --> P
-    H1 -- approve --> TR[Backend-tester · red stage<br/>new tests + red-proof.md<br/>failures + full test-file copies]
+    H1 -- approve --> TR[Backend-tester · red stage<br/>new tests + red-proof.md<br/>failures + test-file sha256 digests]
     TR --> G1{G1 — red proof<br/>verbatim failure output?}
     G1 -- incomplete/vague --> TR
     G1 -- no proof --> HX1([H — escalate & STOP<br/>implementer never runs])
     G1 -- pass --> IM[Endpoint-builder<br/>new production files only]
     IM --> TG[Backend-tester · green stage<br/>re-run same tests<br/>+ npm run build if frontend touched<br/>green-report-round-N.md]
-    TG --> G2{G2 — green intact?<br/>suite green AND test files<br/>identical to red-proof.md copies}
+    TG --> G2{G2 — green intact?<br/>suite green AND test files<br/>match red-proof.md sha256}
     G2 -- report incomplete --> TG
     G2 -- still red, round < 3 --> IM
     G2 -- still red, round = 3 --> HX2
@@ -70,9 +70,9 @@ with a fresh context and reads the files itself. Everything for a run lives in
 | 0 | Human → Orchestrator | One-sentence goal + any extra context | Run dir created; baseline (`git status --short`) in `log.md` |
 | 1 | Orchestrator → Planner | Goal text, run-id, repo path. On re-plan: human's rejection notes | `spec.md`: testable behaviors, acceptance criteria **as test names**, routes/payloads/status codes, string-`detail` errors, components to mock, files to create, out-of-scope list, plan-line citations, open questions |
 | 2 | Orchestrator → Human | `spec.md` | Approve, or reject with changes |
-| 3 | Orchestrator → Backend-tester (red) | run-id, `spec.md` path | New file(s) under `backend/tests/`, `red-proof.md` with verbatim failing output and the full content of each new test file, baseline + coverage |
+| 3 | Orchestrator → Backend-tester (red) | run-id, `spec.md` path | New file(s) under `backend/tests/`, `red-proof.md` with verbatim failing output and the sha256 of each new test file, baseline + coverage |
 | 4 | Orchestrator → Endpoint-builder | run-id, `spec.md`, `red-proof.md`, failing test file path. On loop: still-red output or reviewer findings **verbatim** | New files under `backend/app/api/**` and optional new `backend/app/services/` modules; handoff contract in `implementer-log.md` in the run dir (overwritten each build): each failing test mapped to the code meant to pass it, routes and status codes traced to spec criteria, how each loop finding was addressed; follow-ups for shared code it was not allowed to touch |
-| 5 | Orchestrator → Backend-tester (green) | run-id, `spec.md`, `red-proof.md` path, round number `<N>` | `green-report-round-<N>.md`: verbatim pytest output (green or still red), `npm run build` output if frontend files changed, + per-file comparison against the copies in `red-proof.md` |
+| 5 | Orchestrator → Backend-tester (green) | run-id, `spec.md`, `red-proof.md` path, round number `<N>` | `green-report-round-<N>.md`: verbatim pytest output (green or still red), `npm run build` output if frontend files changed, + per-file sha256 comparison against `red-proof.md` |
 | 6 | Orchestrator → Reviewer | run-id, `spec.md`, test file path, changed production file list | `review.md`: exactly **pass** or **reject**. Reject = one finding per line (`file:line`, violated spec statement, suggested direction) |
 | 7 | Orchestrator → Human | `log.md` + final message | Verdict, changes vs baseline, rounds used, real vs pending verification, escalations |
 
@@ -83,9 +83,9 @@ with a fresh context and reads the files itself. Everything for a run lives in
 | Stage | Evaluated by | Pass criteria | Rubric / standard |
 |-------|--------------|---------------|-------------------|
 | Spec | **Human** | Approves `spec.md`. Open questions resolved or accepted | — |
-| Red tests | Orchestrator (G1) | `red-proof.md` quotes **verbatim** failure output from a real test run, and every new test file in full | `docs/rubric-test-author.md`, `.memory/knowledge/testing-standards.md` |
+| Red tests | Orchestrator (G1) | `red-proof.md` quotes **verbatim** failure output from a real test run, and the sha256 of every new test file | `docs/rubric-test-author.md`, `.memory/knowledge/testing-standards.md` |
 | Build | Indirect, through G2 + review | Only new production files. No edits to existing `app/` files, tests, or docs | `docs/rubric-endpoint-builder.md`, `.memory/knowledge/coding-standards.md` |
-| Green re-run | Orchestrator (G2) | Suite green: pytest exit 0, plus `npm run build` exit 0 if frontend files changed (quoted output) **and** every test file identical to its copy in `red-proof.md`, no new test files | `docs/rubric-test-author.md` |
+| Green re-run | Orchestrator (G2) | Suite green: pytest exit 0, plus `npm run build` exit 0 if frontend files changed (quoted output) **and** every test file's sha256 matching `red-proof.md`, no new test files | `docs/rubric-test-author.md` |
 | Review | Reviewer → Orchestrator (G3) | Code matches spec (every criterion, status code, shape; nothing out of scope) **and** tests match spec (every criterion tested, real assertions, error paths covered) | `spec.md` |
 
 The orchestrator only enforces the gates and records the evidence it gets. It

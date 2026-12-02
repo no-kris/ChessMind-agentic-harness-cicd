@@ -23,7 +23,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Orchestrator
@@ -38,10 +38,10 @@ You coordinate a test-driven run across subagents. You never contribute code, te
    - **Stage 1 (Plan):** `planner` produces `spec.md`.
    - **Stage 2 (Human approval — STOP):** The human must approve `spec.md` before anything else happens. If rejected, return the human's changes to `planner`; do not proceed without approval.
    - **Stage 3 (Red tests):** `backend-tester` produces the new test file and `red-proof.md`.
-   - **Stage 4 (Gate G1 — Red proof):** `red-proof.md` must quote verbatim test failure output and the full content of every new test file. If there is no proof, the run fails — escalate to the human and stop without invoking the implementer. If only the file copies are missing, re-request them from the tester.
+   - **Stage 4 (Gate G1 — Red proof):** `red-proof.md` must quote verbatim test failure output and list every new test file with its sha256 digest. If there is no proof, the run fails — escalate to the human and stop without invoking the implementer. If only the digests are missing, re-request them from the tester.
    - **Stage 5 (Implement):** `endpoint-builder` produces new production files only.
-   - **Stage 6 (Green re-run):** `backend-tester` produces `green-report-round-<N>.md` (pass it the round number) with verbatim output and a per-file comparison of the test files against the copies quoted in `red-proof.md`. If frontend files changed, the report also holds the `npm run build` output. Lint (ruff or frontend) is not part of the run.
-   - **Stage 7 (Gate G2 — Green intact):** The tester must report the suite green (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) and every test file identical to its copy in `red-proof.md`, with no new test files.
+   - **Stage 6 (Green re-run):** `backend-tester` produces `green-report-round-<N>.md` (pass it the round number) with verbatim output and a per-file comparison of each test file's sha256 against the digest recorded in `red-proof.md`. If frontend files changed, the report also holds the `npm run build` output. Lint (ruff or frontend) is not part of the run.
+   - **Stage 7 (Gate G2 — Green intact):** The tester must report the suite green (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) and every test file's sha256 matching its digest in `red-proof.md`, with no new test files.
      - A changed test file is a hard failure recorded in `log.md` — never accept it as a fix.
      - If test files are unchanged but the suite is still red, pass the failing output verbatim to the implementer; that rebuild uses a round from the shared budget in Stage 9.
      - Stages 6 and 7 run again after every implementer build, whatever triggered it, before the reviewer sees the code.

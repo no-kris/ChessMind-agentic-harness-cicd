@@ -10,7 +10,7 @@ storage/retrieval access review, see
 Sources: the five agent files in `.claude/agents/`, `.mcp.json`,
 `.claude/settings.json`, `.claude/hooks/enforce-memory-policy.sh`,
 `mcp/tools_server.py`, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`,
-`mcp/retrieval/server.py`, `mcp/storage/server.py`. Last updated: 2026-11-25.
+`mcp/retrieval/server.py`, `mcp/storage/server.py`. Last updated: 2026-12-02.
 
 ---
 
@@ -221,8 +221,8 @@ code-vs-spec check catches scope creep in production code.
 | Gate | Checked by | Evidence required | On failure |
 |------|-----------|-------------------|------------|
 | **H1** Spec approval | Human | `spec.md` | Back to planner with notes |
-| **G1** Red proof | Orchestrator | `red-proof.md` with verbatim failing output and every new test file quoted in full | Run fails; escalate; implementer not invoked |
-| **G2** Green intact | Orchestrator | Quoted green output (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) **and** each test file identical to its copy in `red-proof.md` | Changed test file = hard failure, never accepted. Still red with unchanged tests = implementer, shared round budget |
+| **G1** Red proof | Orchestrator | `red-proof.md` with verbatim failing output and the sha256 of every new test file | Run fails; escalate; implementer not invoked |
+| **G2** Green intact | Orchestrator | Quoted green output (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) **and** each test file's sha256 matching its digest in `red-proof.md` | Changed test file = hard failure, never accepted. Still red with unchanged tests = implementer, shared round budget |
 | **G3** Review | Reviewer, enforced by orchestrator | `review.md` = pass/reject with `file:line` findings | Implementer, max 3 rounds (shared budget), then escalate |
 | **H2** Commit/merge | Human | `log.md` + final report | Agents never commit or merge |
 
@@ -249,7 +249,7 @@ code-vs-spec check catches scope creep in production code.
 | File | Author | Required for "done" |
 |------|--------|:-:|
 | `spec.md` | Planner | Yes |
-| `red-proof.md` | Tester | Yes. Failure output + full copy of each new test file. Frozen once G1 passes |
+| `red-proof.md` | Tester | Yes. Failure output + sha256 of each new test file. Frozen once G1 passes |
 | `green-report-round-<N>.md` | Tester | Yes, one per implementer build (`<N>` = round). Never overwritten |
 | `implementer-log.md` | Implementer | No. Handoff contract for the latest build; overwritten each round |
 | `review.md` | Reviewer | Yes |

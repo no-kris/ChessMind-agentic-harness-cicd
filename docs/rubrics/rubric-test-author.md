@@ -44,11 +44,11 @@ Measures whether the red proof and green reports are real, complete and trustwor
    - Level 2 example: `red-proof.md` quotes the failures but not the test files' content, so G2 has nothing to compare against. Or: `green-report-round-2.md` says "test files unchanged" without a per-file comparison.
 
 3. Meets – Both stages give complete gate evidence:
-   - `red-proof.md`: verbatim `test_runner` output where each new test fails because the behavior is missing (an assertion or a missing route, not a typo, import error or fixture error in the test), plus the full content of each new test file.
+   - `red-proof.md`: verbatim `test_runner` output where each new test fails because the behavior is missing (an assertion or a missing route, not a typo, import error or fixture error in the test), plus the sha256 of each new test file from `file_sha256` (no test code pasted).
    - Each `green-report-round-<N>.md`: verbatim output, green or still red, and for each test file "identical to red-proof.md" or the lines that differ, plus any unlisted new file under `backend/tests/`.
    - Pre-existing tests still pass.
 
-   - Level 3 example: "`red-proof.md`: 5 failed (4 × `assert 404 == 201`, 1 × `assert 404 == 409`), 92 passed, 2 skipped; full copy of `tests/test_games_api_new.py`. `green-report-round-1.md`: 97 passed, 2 skipped; `tests/test_games_api_new.py` identical to red-proof.md; no unlisted test files."
+   - Level 3 example: "`red-proof.md`: 5 failed (4 × `assert 404 == 201`, 1 × `assert 404 == 409`), 92 passed, 2 skipped; sha256 of `tests/test_games_api_new.py`. `green-report-round-1.md`: 97 passed, 2 skipped; `tests/test_games_api_new.py` sha256 matches red-proof.md; no unlisted test files."
 
 4. Exceeds – Level 3 plus correct handling of environment limits.
 
