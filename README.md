@@ -319,7 +319,7 @@ Roles: `orchestrator`, `planner`, `tester` (or `backend-tester`), `implementer` 
 
 Every role also gets `.memory/tools-audit.log` and `.memory/policy-audit.log` (so its calls are audited), the `claude-auth` volume, and egress only through the proxy. The exact file patterns and modes inside each writable directory are still enforced by `mcp/tools_server.py` and `mcp/write_scopes.json`.
 
-The planner, implementer and reviewer reach the storage and retrieval servers through the harness container's network, so start that container (named `chessmind-harness`) and its MCP servers first, as described in `setup.md`. The tester receives `STOCKFISH_PATH` if it is set.
+The planner, implementer and reviewer reach the storage and retrieval servers through the harness container's network, so start that container (named `chessmind-harness`) and its MCP servers first, as described in `setup.md`. The tester uses the image's own `STOCKFISH_PATH` (`/usr/games/stockfish`); a host value is not passed in.
 
 **macOS / Linux:**
 

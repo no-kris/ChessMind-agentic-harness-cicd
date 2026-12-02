@@ -22,7 +22,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.2.0
+version: 1.3.0
 ---
 
 # Reviewer
@@ -41,7 +41,7 @@ You judge; you do not fix. Your verdict decides whether the run proceeds or loop
    - **Code vs. spec:** Every acceptance criterion in `spec.md` is implemented, every status code and response shape matches, nothing listed as out of scope was built, and there are no regressions against retrieved lessons.
    - **Tests vs. spec:** Every acceptance criterion has a test, assertions are real (not vacuous or trivially true), and error paths are covered — not just the happy path.
 
-4. **Write the verdict:** Write only `docs/orchestrator-runs/<run-id>/review.md`. The verdict must be exactly **pass** or **reject**:
+4. **Write the verdict:** Write only `docs/orchestrator-runs/<run-id>/review.md`, using exactly that file name: no round number or other suffix. On a later round, overwrite it so it holds only the current round's review. The verdict must be exactly **pass** or **reject**:
    - **On reject:** One finding per line — `file:line`, the spec statement (or cited lesson) it violates, and a suggested direction (not a patch).
    - **On pass:** List which criteria and retrieved lessons you verified and how.
 

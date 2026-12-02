@@ -87,6 +87,10 @@ $DockerArgs += '-e', 'HTTP_PROXY=http://proxy:8888', '-e', 'HTTPS_PROXY=http://p
 $DockerArgs += '-e', 'http_proxy=http://proxy:8888', '-e', 'https_proxy=http://proxy:8888'
 $DockerArgs += '-e', 'NO_PROXY=localhost,127.0.0.1,::1'
 
+# Match the Windows checkout's line-ending handling, or git inside the Linux
+# container reports every CRLF file as modified and git_status is useless.
+$DockerArgs += '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=core.autocrlf', '-e', 'GIT_CONFIG_VALUE_0=true'
+
 # Repository read-only, then the role's write scopes read-write on top.
 $DockerArgs += '-v', "${Repo}:/workspace:ro"
 foreach ($d in $WriteDirs) {
@@ -103,13 +107,14 @@ foreach ($log in '.memory/tools-audit.log', '.memory/policy-audit.log') {
 
 # The tester's test_runner builds the frontend and runs pytest. Give it
 # throwaway volumes for build output and dependencies instead of write access
-# to frontend/, and pass STOCKFISH_PATH through for engine tests.
+# to frontend/. Engine tests use the image's own STOCKFISH_PATH
+# (/usr/games/stockfish); a host value, such as a Windows path, is not passed in.
 if ($RoleName -eq 'tester') {
+    # Docker cannot create a mount point inside the read-only repo mount, so the
+    # (gitignored) directories must exist on the host first.
+    New-Item -ItemType Directory -Force -Path 'frontend/node_modules', 'frontend/dist' | Out-Null
     $DockerArgs += '-v', '/workspace/frontend/node_modules', '-v', '/workspace/frontend/dist'
     $DockerArgs += '-e', 'PYTHONDONTWRITEBYTECODE=1'
-    if ($env:STOCKFISH_PATH) {
-        $DockerArgs += '-e', "STOCKFISH_PATH=$($env:STOCKFISH_PATH)"
-    }
 }
 
 # Claude Code login.
