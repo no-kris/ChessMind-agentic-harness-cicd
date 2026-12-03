@@ -7,10 +7,10 @@ full contract. For the visual flow, see
 storage/retrieval access review, see
 [storage-retrieval-access.md](storage-retrieval-access.md).
 
-Sources: the five agent files in `.claude/agents/`, `.mcp.json`,
+Sources: the six pipeline agent files in `.claude/agents/`, `.mcp.json`,
 `.claude/settings.json`, `.claude/hooks/enforce-memory-policy.sh`,
 `mcp/tools_server.py`, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`,
-`mcp/retrieval/server.py`, `mcp/storage/server.py`. Last updated: 2026-12-02.
+`mcp/retrieval/server.py`, `mcp/storage/server.py`. Last updated: 2026-12-03.
 
 ---
 
@@ -23,6 +23,7 @@ Sources: the five agent files in `.claude/agents/`, `.mcp.json`,
 | Tester | `backend-tester.md` | `coursetools_tester` | Orchestrator (twice: red, green) | New files under `backend/tests/`, `red-proof.md`, `green-report-round-<N>.md` |
 | Implementer | `endpoint-builder.md` | `coursetools_implementer`, `storage` (append-only) | Orchestrator (after G1) | New files under `backend/app/api/**`, new modules under `backend/app/services/`, `docs/orchestrator-runs/<run-id>/implementer-log.md`, append-only `proj-lessons` storage entry |
 | Reviewer | `reviewer.md` | `coursetools_reviewer`, `retrieval` | Orchestrator (after G2) | `docs/orchestrator-runs/<run-id>/review.md` only |
+| Witness | `gate-witness.md` | `coursetools_witness` | Orchestrator (after the red proof, then after every green report) | `integrity-g1.md` and `integrity-round-<N>.md` in the run directory, create-only |
 
 Each role has its own coursetools server process, started with that role in
 `COURSETOOLS_ROLE` (§3, "Server registration"). The `retrieval` and `storage`
@@ -55,13 +56,16 @@ plus `npm run build` when frontend files changed.
 | Human | Spec approved | Tester (red) | run-id, `spec.md` path |
 | Tester (red) | Proof missing/vague | Tester (red) | The specific gap + rubric dimension |
 | Tester (red) | No red proof possible | **Human, STOP** | Log entry |
-| Tester (red) | G1 passes | Implementer | run-id, `spec.md`, `red-proof.md`, failing test path |
+| Tester (red) | Red proof complete | Witness | run-id, `red-proof.md` path, `log.md` path |
+| Witness (G1) | `G1 integrity: DISCREPANCY` | **Hard fail → Human, STOP** | Log entry + `integrity-g1.md` |
+| Witness (G1) | G1 passes (red proof + `CLEAN`) | Implementer | run-id, `spec.md`, `red-proof.md`, failing test path |
 | Implementer | Files written | Tester (green) | run-id, `spec.md`, `red-proof.md` path, round number |
 | Tester (green) | Report incomplete | Tester (green) | The specific gap |
-| Tester (green) | Test file changed | **Hard fail → Human** | Log entry |
-| Tester (green) | Still red, test files unchanged, round < 3 | Implementer | Failing output **verbatim** |
-| Tester (green) | Still red, round 3 | **Human, STOP** | Failing output + accumulated findings |
-| Tester (green) | G2 passes | Reviewer | run-id, `spec.md`, test file, changed prod files |
+| Tester (green) | Report complete | Witness | run-id, round number, `integrity-g1.md` and green report paths |
+| Witness (round N) | `Round <N> integrity: DISCREPANCY` | **Hard fail → Human, STOP** | Log entry + `integrity-round-<N>.md` |
+| Witness (round N) | `CLEAN`, still red, round < 3 | Implementer | Failing output **verbatim** |
+| Witness (round N) | `CLEAN`, still red, round 3 | **Human, STOP** | Failing output + accumulated findings |
+| Witness (round N) | G2 passes (green + `CLEAN`) | Reviewer | run-id, `spec.md`, test file, changed prod files |
 | Reviewer | Finding lacks location or spec statement | Reviewer | Clarifying notes |
 | Reviewer | Reject, round < 3 | Implementer | Findings **verbatim** |
 | Reviewer | Reject, round 3 | **Human, STOP** | All accumulated findings |
@@ -70,7 +74,8 @@ plus `npm run build` when frontend files changed.
 **Round budget.** A round is one implementer build; the first build is round 1.
 A still-red green run and a reviewer reject draw from one shared budget of 3
 rounds per run. Every build, whatever triggered it, goes through the green
-re-run, G2 and review again.
+re-run, the witness, G2 and review again. A witness discrepancy does not use a
+round: it stops the run.
 
 ---
 
@@ -103,31 +108,32 @@ policy. **Denied** = listed in `disallowedTools` (and refused by `tools_server.p
 for coursetools). **Disallowed** = listed in `disallowedTools` (built-in tool).
 **-** = not listed in `tools`, so not available.
 
-| Tool | Orchestrator | Planner | Tester | Implementer | Reviewer |
-|------|:-:|:-:|:-:|:-:|:-:|
-| `Task` (spawn subagents) | Yes | - | - | - | - |
-| `file_read` | Yes | Yes | Yes | Yes | Yes |
-| `file_sha256` | - | - | Yes | - | - |
-| `file_write` | Yes | Yes | Yes | Yes | Yes |
-| `codebase_search` | Denied | Yes | Denied | Yes | Yes |
-| `git_status` | Yes | Denied | Yes | Yes | Yes |
-| `test_runner` | Denied | Denied | Yes | Denied | Denied |
-| `shell` (simulated) | Denied | Denied | Denied | Denied | Denied |
-| `retrieve` (`retrieval`, ceiling `internal`) | Denied | Yes | Denied | Denied | Yes |
-| `list_entries` (`storage`, ceiling `internal`) | Denied | Yes | Denied | Yes | Denied |
-| `read_entry` (`storage`, ceiling `internal`) | Denied | Yes | Denied | Denied | Denied |
-| `write_entry` (`storage`, ceiling `internal`) | Denied | Denied | Denied | Yes | Denied |
-| `update_entry` (`storage`) | Denied | Denied | Denied | Denied | Denied |
-| `delete_entry` (`storage`) | Denied | Denied | Denied | Denied | Denied |
-| `Edit` (built-in) | Disallowed | Disallowed | Disallowed | Disallowed | Disallowed |
-| `Write`, `Bash`, `Read`, `Skill`, etc. (built-in) | - | - | - | - | - |
+| Tool | Orchestrator | Planner | Tester | Implementer | Reviewer | Witness |
+|------|:-:|:-:|:-:|:-:|:-:|:-:|
+| `Task` (spawn subagents) | Yes | - | - | - | - | Disallowed |
+| `file_read` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `file_sha256` | - | - | Yes | - | - | Yes |
+| `file_write` | Yes | Yes | Yes | Yes | Yes | Yes (create-only) |
+| `codebase_search` | Denied | Yes | Denied | Yes | Yes | Denied |
+| `git_status` | Yes | Denied | Yes | Yes | Yes | Yes |
+| `test_runner` | Denied | Denied | Yes | Denied | Denied | Denied |
+| `shell` (simulated) | Denied | Denied | Denied | Denied | Denied | Denied |
+| `retrieve` (`retrieval`, ceiling `internal`) | Denied | Yes | Denied | Denied | Yes | Denied |
+| `list_entries` (`storage`, ceiling `internal`) | Denied | Yes | Denied | Yes | Denied | Denied |
+| `read_entry` (`storage`, ceiling `internal`) | Denied | Yes | Denied | Denied | Denied | Denied |
+| `write_entry` (`storage`, ceiling `internal`) | Denied | Denied | Denied | Yes | Denied | Denied |
+| `update_entry` (`storage`) | Denied | Denied | Denied | Denied | Denied | Denied |
+| `delete_entry` (`storage`) | Denied | Denied | Denied | Denied | Denied | Denied |
+| `Edit` (built-in) | Disallowed | Disallowed | Disallowed | Disallowed | Disallowed | Disallowed |
+| `Write`, `Bash`, `Read`, `Skill`, etc. (built-in) | - | - | - | - | - | - |
 
 ### Server registration
 
-`.mcp.json` at the repo root registers seven servers:
+`.mcp.json` at the repo root registers eight servers:
 
-- Five coursetools stdio servers: `coursetools_orchestrator`, `coursetools_planner`,
-  `coursetools_tester`, `coursetools_implementer`, and `coursetools_reviewer`.
+- Six coursetools stdio servers: `coursetools_orchestrator`, `coursetools_planner`,
+  `coursetools_tester`, `coursetools_implementer`, `coursetools_reviewer` and
+  `coursetools_witness`.
   Each runs `uv run --no-project --with "mcp>=1.2,<2" python mcp/tools_server.py`
   from the repo root, with its role in `COURSETOOLS_ROLE`.
 - Two HTTP MCP servers, each with an `allow-list.json` guard (decision-012):
@@ -165,7 +171,7 @@ for coursetools). **Disallowed** = listed in `disallowedTools` (built-in tool).
 | `file_sha256` | Returns the sha256 of a file's raw bytes under the project root; applies the same restricted-memory refusal and audit logging as `file_read` |
 | `file_write` | Writes a file under the project root and creates parent dirs, refusing restricted memory paths and limiting writes to the calling role's scopes in `mcp/write_scopes.json` (see below) |
 | `codebase_search` | Case-insensitive substring search. Max 20 files, 3 lines each. Refuses restricted memory roots, skips `.git`, `node_modules`, `.venv`, `__pycache__`, and all restricted memory paths (including symlinks resolving to them), and logs `root`, `query`, and `matched_paths` to `.memory/tools-audit.log` |
-| `git_status` | Fixed `git status --short` only. Used for the baseline and diff attribution |
+| `git_status` | Fixed `git status --short --untracked-files=all` only (every untracked file on its own line). Used for the baseline and diff attribution |
 | `test_runner` | Fixed commands only. pyproject: `uv run pytest` (no lint). package.json: `npm install` (if `install`) + `npm test`, or with `suite: "build"`, `npm run build`. The frontend defines no `test` script, so the default frontend suite always fails |
 | `shell` | Never runs anything. It exists so a denied call can be observed |
 | `retrieve` | Semantic vector search (`all-MiniLM-L6-v2`, threshold 0.65) with FTS5 keyword fallback over `.memory/reference`, scoped to `proj-lessons` and capped at ceiling `internal` by `.claude/hooks/enforce-memory-policy.sh` |
@@ -197,12 +203,15 @@ Modes:
 | Implementer | `backend/app/api/**`, `backend/app/services/**` | untracked |
 | | `<run>/implementer-log.md` | write |
 | Reviewer | `<run>/review.md` | write |
+| Witness | `<run>/integrity-g1.md`, `<run>/integrity-round-[123].md` | create |
 
 Still instructions only:
 
 - **Freezing `red-proof.md` after G1.** The server can't tell whether G1 has
   passed, so the tester can still rewrite it. Only the tester can, though:
-  the implementer can no longer touch it, or any test file.
+  the implementer can no longer touch it, or any test file. The witness's
+  create-only `integrity-g1.md` records its digest, so a rewrite is detected
+  at G2.
 - **Which run a role writes to.** Patterns match any run directory, not just
   the current `<run-id>`.
 - **Narrower rules inside a scope**, such as the implementer never touching
@@ -211,7 +220,7 @@ Still instructions only:
 
 Scopes apply to the server's launch role, so an agent can't take on another
 role's scopes by claiming it.
-G2 remains the check that catches changed test files, and the reviewer's
+G2, on the witness's evidence, remains the check that catches changed test files, and the reviewer's
 code-vs-spec check catches scope creep in production code.
 
 ---
@@ -221,8 +230,8 @@ code-vs-spec check catches scope creep in production code.
 | Gate | Checked by | Evidence required | On failure |
 |------|-----------|-------------------|------------|
 | **H1** Spec approval | Human | `spec.md` | Back to planner with notes |
-| **G1** Red proof | Orchestrator | `red-proof.md` with verbatim failing output and the sha256 of every new test file | Run fails; escalate; implementer not invoked |
-| **G2** Green intact | Orchestrator | Quoted green output (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) **and** each test file's sha256 matching its digest in `red-proof.md` | Changed test file = hard failure, never accepted. Still red with unchanged tests = implementer, shared round budget |
+| **G1** Red proof | Orchestrator | `red-proof.md` with verbatim failing output and the sha256 of every new test file, **and** the witness's `integrity-g1.md` reading `G1 integrity: CLEAN` | No proof: run fails, escalate, implementer not invoked. Witness discrepancy: hard failure, escalate |
+| **G2** Green intact | Orchestrator | Quoted green output from the tester (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) **and** the witness's `integrity-round-<N>.md` reading `Round <N> integrity: CLEAN` | Witness discrepancy (changed or unlisted test file, changed `red-proof.md`, write outside the run dir) = hard failure, never accepted, no round used. Still red with `CLEAN` integrity = implementer, shared round budget |
 | **G3** Review | Reviewer, enforced by orchestrator | `review.md` = pass/reject with `file:line` findings | Implementer, max 3 rounds (shared budget), then escalate |
 | **H2** Commit/merge | Human | `log.md` + final report | Agents never commit or merge |
 
@@ -234,7 +243,7 @@ code-vs-spec check catches scope creep in production code.
 |-------|-----------|---------|
 | Spec approval (H1) | **Yes**, every run | After the planner |
 | Red-proof failure | **Yes**, run stops | G1 fails |
-| Test file tampering | **Yes**, hard failure | G2 detects a changed test file |
+| Test file tampering | **Yes**, hard failure | The witness reports a `DISCREPANCY` at G1 or G2 |
 | Round limit | **Yes**, run stops | Round 3 still red or rejected by the reviewer (one shared budget) |
 | Environment problems | **Yes**, role stops | Baseline already failing, `STOCKFISH_PATH` missing, required key missing |
 | Commit / merge (H2) | **Yes**, always | End of every run |
@@ -250,7 +259,9 @@ code-vs-spec check catches scope creep in production code.
 |------|--------|:-:|
 | `spec.md` | Planner | Yes |
 | `red-proof.md` | Tester | Yes. Failure output + sha256 of each new test file. Frozen once G1 passes |
+| `integrity-g1.md` | Witness | Yes. The witness's own digests of every test file and of `red-proof.md`. Create-only |
 | `green-report-round-<N>.md` | Tester | Yes, one per implementer build (`<N>` = round). Never overwritten |
+| `integrity-round-<N>.md` | Witness | Yes, one per green report. Compared against `integrity-g1.md`. Create-only |
 | `implementer-log.md` | Implementer | No. Handoff contract for the latest build; overwritten each round |
 | `review.md` | Reviewer | Yes |
 | `log.md` | Orchestrator | Yes |

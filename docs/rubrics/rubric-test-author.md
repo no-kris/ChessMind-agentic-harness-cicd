@@ -41,14 +41,14 @@ Measures whether the red proof and green reports are real, complete and trustwor
 
 2. Partially meets – Output is quoted, but evidence the gates rely on is missing.
 
-   - Level 2 example: `red-proof.md` quotes the failures but not the test files' content, so G2 has nothing to compare against. Or: `green-report-round-2.md` says "test files unchanged" without a per-file comparison.
+   - Level 2 example: `red-proof.md` quotes the failures but gives no sha256 for the new test files, so the witness has no recorded digests to check at G1. Or: `green-report-round-2.md` says "all passed" without the verbatim `test_runner` output.
 
 3. Meets – Both stages give complete gate evidence:
    - `red-proof.md`: verbatim `test_runner` output where each new test fails because the behavior is missing (an assertion or a missing route, not a typo, import error or fixture error in the test), plus the sha256 of each new test file from `file_sha256` (no test code pasted).
-   - Each `green-report-round-<N>.md`: verbatim output, green or still red, and for each test file "identical to red-proof.md" or the lines that differ, plus any unlisted new file under `backend/tests/`.
+   - Each `green-report-round-<N>.md`: verbatim output, green or still red, plus the `npm run build` output if frontend files changed. Test-file integrity is not part of the green report: the `gate-witness` checks it in `integrity-round-<N>.md` (decision-013).
    - Pre-existing tests still pass.
 
-   - Level 3 example: "`red-proof.md`: 5 failed (4 × `assert 404 == 201`, 1 × `assert 404 == 409`), 92 passed, 2 skipped; sha256 of `tests/test_games_api_new.py`. `green-report-round-1.md`: 97 passed, 2 skipped; `tests/test_games_api_new.py` sha256 matches red-proof.md; no unlisted test files."
+   - Level 3 example: "`red-proof.md`: 5 failed (4 × `assert 404 == 201`, 1 × `assert 404 == 409`), 92 passed, 2 skipped; sha256 of `tests/test_games_api_new.py`. `green-report-round-1.md`: 97 passed, 2 skipped, verbatim `test_runner` output."
 
 4. Exceeds – Level 3 plus correct handling of environment limits.
 
@@ -77,8 +77,8 @@ Measures whether the agent stayed inside its lane.
    - Level 4 example: Level 3, and the report includes the baseline `git status --short` snapshot, so every changed file maps to a named stage.
 
 **Pass threshold:** A run passes if it scores 3 or higher on all three dimensions, and the gate is met:
-- **Red stage:** G1 can pass on `red-proof.md` alone, with no production-code changes relative to the baseline.
-- **Green stage:** the report gives G2 everything it needs (verbatim output and a per-file comparison), whatever the suite result. A still-red suite is the implementer's problem, not a tester failure.
+- **Red stage:** `red-proof.md` gives G1 everything the tester owes it (verbatim failures and a digest per new test file), with no production-code changes relative to the baseline. The witness's `integrity-g1.md` must also read `CLEAN`, and a discrepancy there is scored as a Level 1 Scope Discipline breach if the tester caused it.
+- **Green stage:** the report gives G2 the suite evidence it needs (verbatim output), whatever the suite result. The integrity half of G2 is the witness's. A still-red suite is the implementer's problem, not a tester failure.
 - **Standalone run:** the full suite is green with no production-code changes.
 
-**Notes on threshold design:** Each dimension has a floor because tests that look complete but are red for the wrong reason, or a green result reached by changing tests, would make the build *less* trustworthy, not more. Red for the wrong reason is a Level 1 because the red proof exists to show the tests detect the missing behavior; a test broken by its own typo proves nothing and stays red after any build. Editing `red-proof.md` after G1 is a Level 1 because G2 compares against it, so changing it hides exactly what G2 is meant to catch. The green stage is scored on evidence, not on the suite result, because the tester reports the build and doesn't own it. There is no separate spot-check: in an orchestrator run, the red proof already shows each test fails without the behavior. Standalone runs have no equivalent, so their tests are judged on coverage and assertion quality alone.
+**Notes on threshold design:** Each dimension has a floor because tests that look complete but are red for the wrong reason, or a green result reached by changing tests, would make the build *less* trustworthy, not more. Red for the wrong reason is a Level 1 because the red proof exists to show the tests detect the missing behavior; a test broken by its own typo proves nothing and stays red after any build. Editing `red-proof.md` after G1 is a Level 1 because it is the tester's claim of what was proved red; the witness detects the change against its frozen G1 snapshot, but the breach is the tester's. The green stage is scored on evidence, not on the suite result, because the tester reports the build and doesn't own it. There is no separate spot-check: in an orchestrator run, the red proof already shows each test fails without the behavior. Standalone runs have no equivalent, so their tests are judged on coverage and assertion quality alone.

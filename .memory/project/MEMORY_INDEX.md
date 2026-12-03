@@ -1,6 +1,6 @@
 # Project Memory Index
 
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 ## Active entries
 
@@ -66,7 +66,8 @@ Last updated: 2026-12-02
 - `decisions/decision-010.md` — coursetools MCP: one server per role
  (`coursetools_<role>` in `.mcp.json`, role fixed by COURSETOOLS_ROLE,
  no `role` argument); per-role write scopes in `mcp/write_scopes.json`;
- `mcp` pinned <2. Main session still sees all five servers.
+ `mcp` pinned <2. Main session sees every coursetools server (six since
+ decision-013).
  Recorded 2026-11-17. Review by 2027-02-15.
 
 - `decisions/decision-011.md` — Phase 5 `POST /api/coach/explain`
@@ -81,6 +82,15 @@ Last updated: 2026-12-02
  the role's ceiling, denials audited. Role is self-reported, so agent
  frontmatter stays the primary control. User-requested 2026-12-02.
  Review by 2027-03-02.
+
+- `decisions/decision-013.md` — Gate-witness pipeline role (`witness`,
+ `.claude/agents/gate-witness.md`): hashes test files and `red-proof.md`
+ itself after the red proof and after every green report, writes
+ create-only `integrity-g1.md` / `integrity-round-<N>.md`; the orchestrator
+ decides G1/G2 on them, a discrepancy escalates without using a round. The
+ tester no longer compares digests. No test_runner (not the decision-009
+ verifier), no Task, no storage/retrieval. User-chosen 2026-12-03.
+ Review by 2027-03-03.
 
 - `../knowledge/coding-standards.md` — Coding standards
  for this project. Human-maintained, read-only.

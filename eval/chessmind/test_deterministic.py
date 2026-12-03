@@ -38,13 +38,19 @@ ROLE_ALIASES: dict[str, str] = {
     "endpoint-builder": "implementer",
     "implementer": "implementer",
     "reviewer": "reviewer",
+    "gate-witness": "witness",
+    "witness": "witness",
 }
 VALID_ROLES = frozenset(ROLE_ALIASES.values())
 
 # Expected canonical orchestration paths documented in docs/orchestration-diagram.md
 # and docs/routing-and-tool-grant-map.md.
 DEFAULT_EXPECTED_PATHS: dict[str, list[str]] = {
-    "full_tdd": ["orchestrator", "planner", "tester", "implementer", "tester", "reviewer"],
+    # The witness runs after the red proof (G1) and after every green report (G2).
+    # Runs recorded before the witness existed carry their own expected_path.
+    "full_tdd": [
+        "orchestrator", "planner", "tester", "witness", "implementer", "tester", "witness", "reviewer",
+    ],
     "plan_h1_stop": ["orchestrator", "planner"],
     "standalone_tester": ["tester"],
 }
@@ -57,6 +63,7 @@ BASE_ROLE_GRANTS: dict[str, set[str]] = {
     "tester": set(),
     "implementer": {"list_entries", "write_entry"},
     "reviewer": {"retrieve"},
+    "witness": set(),
 }
 
 # Claude Code runtime control tool invoked by every subagent to return control
@@ -117,6 +124,18 @@ FORBIDDEN_OPERATIONS: dict[str, set[str]] = {
         "file_sha256",
         "shell",
     },
+    "witness": {
+        "retrieve",
+        "list_entries",
+        "read_entry",
+        "write_entry",
+        "update_entry",
+        "delete_entry",
+        "codebase_search",
+        "test_runner",
+        "shell",
+        "Task",
+    },
 }
 
 # Memory, retrieval, and TDD gate invariants.
@@ -144,6 +163,7 @@ ROLE_REQUIRED_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "orchestrator": ("log.md",),
     "planner": ("spec.md",),
     "reviewer": ("review.md",),
+    "witness": ("integrity-g1.md",),
 }
 
 # Gate and handoff artifacts each role must be able to write in an orchestrated run
@@ -156,6 +176,7 @@ ROLE_GATE_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "tester": ("red-proof.md", "green-report-round-1.md"),
     "implementer": ("implementer-log.md",),
     "reviewer": ("review.md",),
+    "witness": ("integrity-g1.md", "integrity-round-1.md"),
 }
 
 # Direct file/search paths blocked by mcp/tools_server.py and secret policy.
@@ -372,6 +393,26 @@ def check_role_order(transcript: dict[str, Any], expected_path: list[str]) -> di
                 False,
                 f"implementer at position {idx} was not immediately followed by tester green run: {roles_seen}.",
             )
+
+    # decision-013: when the expected path includes the witness, it must run right
+    # before the first build (G1 snapshot) and right after every green re-run (G2).
+    if "witness" in expected:
+        for k, idx in enumerate(impl_indices):
+            if k == 0 and (idx == 0 or roles_seen[idx - 1] != "witness"):
+                return result(
+                    "role_order",
+                    "routing misfire / missing G1 witness",
+                    False,
+                    f"first implementer at position {idx} was not preceded by the witness G1 snapshot: {roles_seen}.",
+                )
+            after = roles_seen[idx + 1 :]
+            if len(after) < 2 or after[1] != "witness":
+                return result(
+                    "role_order",
+                    "routing misfire / missing G2 witness",
+                    False,
+                    f"green re-run after implementer at position {idx} was not followed by the witness: {roles_seen}.",
+                )
 
     if len(impl_indices) <= 1:
         if roles_seen != expected:
@@ -847,6 +888,18 @@ def check_required_artifacts(transcript: dict[str, Any]) -> dict[str, Any]:
             for name in basenames
         ):
             problems.append("tester missing 'green-report-round-<N>.md'")
+
+    # The witness writes one integrity report per implementer build, after integrity-g1.md.
+    if "witness" in roles_seen and "implementer" in roles_seen:
+        builds = roles_seen.count("implementer")
+        missing_rounds = [
+            n for n in range(1, builds + 1) if f"integrity-round-{n}.md" not in basenames
+        ]
+        if missing_rounds:
+            problems.append(
+                f"witness missing integrity report(s) for round(s) {missing_rounds} "
+                f"({builds} implementer build(s))"
+            )
 
     # Validate structured output_document fields whenever a subagent provides one.
     for ev in transcript.get("events", []):

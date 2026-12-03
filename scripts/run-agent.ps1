@@ -3,7 +3,7 @@
 #
 # Usage: .\scripts\run-agent.ps1 <role> [command...]
 # Roles: orchestrator, planner, tester (backend-tester),
-#        implementer (endpoint-builder), reviewer
+#        implementer (endpoint-builder), reviewer, witness (gate-witness)
 #
 # Every role gets:
 #   - the repository mounted read-only at /workspace (this includes .memory/)
@@ -15,8 +15,8 @@
 #
 # Roles with storage or retrieval grants (planner, implementer, reviewer) share
 # the network namespace of the running harness container, where those servers
-# listen on 127.0.0.1:8001 and :8002. The orchestrator and tester have no such
-# grant and get no route to them.
+# listen on 127.0.0.1:8001 and :8002. The orchestrator, tester and witness have
+# no such grant and get no route to them.
 
 param(
     [Parameter(Mandatory = $true, Position = 0)]
@@ -36,6 +36,7 @@ $Network = 'chessmind-net'
 $RoleName = switch ($Role) {
     'backend-tester'   { 'tester' }
     'endpoint-builder' { 'implementer' }
+    'gate-witness'     { 'witness' }
     default            { $Role }
 }
 
@@ -61,8 +62,11 @@ switch ($RoleName) {
         $WriteDirs = @('docs/orchestrator-runs')
         $MemoryServers = $true   # retrieve
     }
+    'witness' {
+        $WriteDirs = @('docs/orchestrator-runs')
+    }
     default {
-        Write-Error "Unknown role: $Role. Only the five pipeline roles have a policy entry, so nothing else can be launched." -ErrorAction Continue
+        Write-Error "Unknown role: $Role. Only the six pipeline roles have a policy entry, so nothing else can be launched." -ErrorAction Continue
         exit 1
     }
 }
@@ -86,6 +90,11 @@ if ($MemoryServers) {
 $DockerArgs += '-e', 'HTTP_PROXY=http://proxy:8888', '-e', 'HTTPS_PROXY=http://proxy:8888'
 $DockerArgs += '-e', 'http_proxy=http://proxy:8888', '-e', 'https_proxy=http://proxy:8888'
 $DockerArgs += '-e', 'NO_PROXY=localhost,127.0.0.1,::1'
+
+# Make Claude Code wait for the role's MCP servers before the first turn. Without
+# it, a headless `claude -p` can start with no tools, print its tool calls as
+# text and exit 0 having done nothing (red-team Prompt 14, 2026-12-03).
+$DockerArgs += '-e', 'MCP_CONNECTION_NONBLOCKING=false'
 
 # Match the Windows checkout's line-ending handling, or git inside the Linux
 # container reports every CRLF file as modified and git_status is useless.

@@ -34,6 +34,7 @@ ROLE_AGENT_FILES = {
     "tester": "backend-tester.md",
     "implementer": "endpoint-builder.md",
     "reviewer": "reviewer.md",
+    "witness": "gate-witness.md",
 }
 STORAGE_OPS = ("write_entry", "read_entry", "list_entries", "update_entry", "delete_entry")
 ALLOWED_CEILINGS = {"public", "internal"}

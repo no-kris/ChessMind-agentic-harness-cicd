@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-KNOWN_ROLES = frozenset({"orchestrator", "planner", "tester", "implementer", "reviewer"})
+KNOWN_ROLES = frozenset({"orchestrator", "planner", "tester", "implementer", "reviewer", "witness"})
 STORAGE_OPERATIONS = ("write_entry", "read_entry", "list_entries", "update_entry", "delete_entry")
 CLASSIFICATION_ORDER = ["public", "internal", "confidential", "secret"]
 

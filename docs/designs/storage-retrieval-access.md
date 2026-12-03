@@ -54,10 +54,10 @@
 Both `mcp/retrieval/server.py` and `mcp/storage/server.py` remain unmodified. Access rules, classification ceilings, and non-bypass boundaries are enforced through four layers:
 
 1. **Server registration (`.mcp.json` and `.claude/settings.local.json`):**
-   - Registers the unmodified HTTP MCP servers `storage` (`http://127.0.0.1:8001/mcp`) and `retrieval` (`http://127.0.0.1:8002/mcp`) alongside the five `coursetools_*` stdio servers.
+   - Registers the unmodified HTTP MCP servers `storage` (`http://127.0.0.1:8001/mcp`) and `retrieval` (`http://127.0.0.1:8002/mcp`) alongside the six `coursetools_*` stdio servers (the sixth, `coursetools_witness`, was added by decision-013).
 2. **Role tool restrictions (`.claude/agents/*.md`):**
    - Each agent's `tools` list exposes only its exact permitted retrieval/storage operations.
-   - Every ungranted retrieval and storage tool is explicitly blocked in `disallowedTools` (Orchestrator and Tester block all six tools; Reviewer blocks all five storage tools; Implementer blocks `retrieve`, `read_entry`, `update_entry`, and `delete_entry`; Planner blocks `write_entry`, `update_entry`, and `delete_entry`).
+   - Every ungranted retrieval and storage tool is explicitly blocked in `disallowedTools` (Orchestrator, Tester and Witness block all six tools; Reviewer blocks all five storage tools; Implementer blocks `retrieve`, `read_entry`, `update_entry`, and `delete_entry`; Planner blocks `write_entry`, `update_entry`, and `delete_entry`).
 3. **System policy hook (`.claude/settings.json` + `.claude/hooks/enforce-memory-policy.sh`) and server validation:**
    - A `PreToolUse` hook matching `^mcp__(retrieval|storage)__` intercepts every retrieval and storage call before execution:
      - Denies any call whose `project_id` is not `proj-lessons`.

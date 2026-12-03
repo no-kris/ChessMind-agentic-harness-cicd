@@ -17,5 +17,9 @@
   ],
   "reviewer": [
     {"pattern": "docs/orchestrator-runs/*/review.md", "mode": "write"}
+  ],
+  "witness": [
+    {"pattern": "docs/orchestrator-runs/*/integrity-g1.md", "mode": "create"},
+    {"pattern": "docs/orchestrator-runs/*/integrity-round-[123].md", "mode": "create"}
   ]
 }

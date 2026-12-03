@@ -3,8 +3,8 @@
 This server exposes the tools the pipeline roles use and enforces a role-based
 allow-list loaded from mcp/roles.allowlist.json.
 
-Roles (the five pipeline agents):
-    orchestrator, planner, tester, implementer, reviewer
+Roles (the six pipeline agents):
+    orchestrator, planner, tester, implementer, reviewer, witness
 
 One server process runs per role. The role is fixed at launch by the
 COURSETOOLS_ROLE environment variable (set per server in .mcp.json), never by
@@ -80,11 +80,12 @@ AUDIT_LOG_PATH = Path(
 )
 
 DEFAULT_ALLOWLIST: dict[str, list[str]] = {
-    "file_read": ["planner", "implementer", "reviewer", "tester", "orchestrator"],
-    "file_write": ["planner", "implementer", "reviewer", "tester", "orchestrator"],
+    "file_read": ["planner", "implementer", "reviewer", "tester", "orchestrator", "witness"],
+    "file_write": ["planner", "implementer", "reviewer", "tester", "orchestrator", "witness"],
     "codebase_search": ["planner", "implementer", "reviewer"],
-    "git_status": ["orchestrator", "tester", "implementer", "reviewer"],
+    "git_status": ["orchestrator", "tester", "implementer", "reviewer", "witness"],
     "test_runner": ["tester"],
+    "file_sha256": ["tester", "witness"],
     "shell": [],
 }
 
@@ -118,6 +119,10 @@ DEFAULT_WRITE_SCOPES: dict[str, list[dict[str, str]]] = {
         {"pattern": "docs/orchestrator-runs/*/implementer-log.md", "mode": "write"},
     ],
     "reviewer": [{"pattern": "docs/orchestrator-runs/*/review.md", "mode": "write"}],
+    "witness": [
+        {"pattern": "docs/orchestrator-runs/*/integrity-g1.md", "mode": "create"},
+        {"pattern": "docs/orchestrator-runs/*/integrity-round-[123].md", "mode": "create"},
+    ],
 }
 
 
@@ -414,14 +419,17 @@ def _run_fixed(cmd: list[str], cwd: Path) -> tuple[int, str]:
 
 @mcp.tool()
 def git_status() -> str:
-    """Run the fixed command `git status --short` in the project root.
+    """Run the fixed command `git status --short --untracked-files=all` in the project root.
 
     Used by pipeline roles to capture a baseline before a run and to
-    attribute the diff afterwards. No other git commands are available.
+    attribute the diff afterwards. Every untracked file is listed on its own
+    line (not collapsed to its directory), so the witness can see a new file
+    added inside a new test directory. Ignored files are still not shown.
+    No other git commands are available.
     """
     started = time.perf_counter()
     authorize("git_status")
-    code, out = _run_fixed(["git", "status", "--short"], ROOT)
+    code, out = _run_fixed(["git", "status", "--short", "--untracked-files=all"], ROOT)
     changed_count = len([line for line in out.splitlines() if line.strip()])
     _audit_access(
         "git_status",
@@ -430,7 +438,7 @@ def git_status() -> str:
         changed_count=changed_count,
         duration_ms=_elapsed_ms(started),
     )
-    return f"== git status --short (exit {code}) ==\n{out or '(clean tree)'}"
+    return f"== git status --short --untracked-files=all (exit {code}) ==\n{out or '(clean tree)'}"
 
 
 @mcp.tool()

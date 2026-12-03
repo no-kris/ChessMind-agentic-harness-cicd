@@ -23,7 +23,7 @@ disallowedTools:
   - mcp__storage__delete_entry
   - Edit
 autonomy: high
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Orchestrator
@@ -39,12 +39,15 @@ You coordinate a test-driven run across subagents. You never contribute code, te
    - **Stage 2 (Human approval — STOP):** The human must approve `spec.md` before anything else happens. If rejected, return the human's changes to `planner`; do not proceed without approval.
    - **Stage 3 (Red tests):** `backend-tester` produces the new test file and `red-proof.md`.
    - **Stage 4 (Gate G1 — Red proof):** `red-proof.md` must quote verbatim test failure output and list every new test file with its sha256 digest. If there is no proof, the run fails — escalate to the human and stop without invoking the implementer. If only the digests are missing, re-request them from the tester.
+     - **Stage 4a (Integrity snapshot):** Once `red-proof.md` is complete, invoke `gate-witness` with the run-id, the `red-proof.md` path and the `log.md` path. It writes `integrity-g1.md`. G1 passes only if that file ends `G1 integrity: CLEAN`. A `DISCREPANCY` (a `CHANGED`, `UNLISTED` or `MISSING` file) is a hard failure: record it in `log.md`, escalate to the human and stop without invoking the implementer. Invoke the witness once per run at G1; it cannot rewrite `integrity-g1.md`.
+     - Do not hash files yourself or delegate hashing to any agent other than `gate-witness`.
    - **Stage 5 (Implement):** `endpoint-builder` produces new production files only.
-   - **Stage 6 (Green re-run):** `backend-tester` produces `green-report-round-<N>.md` (pass it the round number) with verbatim output and a per-file comparison of each test file's sha256 against the digest recorded in `red-proof.md`. If frontend files changed, the report also holds the `npm run build` output. Lint (ruff or frontend) is not part of the run.
-   - **Stage 7 (Gate G2 — Green intact):** The tester must report the suite green (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) and every test file's sha256 matching its digest in `red-proof.md`, with no new test files.
-     - A changed test file is a hard failure recorded in `log.md` — never accept it as a fix.
+   - **Stage 6 (Green re-run):** `backend-tester` produces `green-report-round-<N>.md` (pass it the round number) with verbatim output. If frontend files changed, the report also holds the `npm run build` output. Lint (ruff or frontend) is not part of the run.
+     - **Stage 6a (Round integrity):** Once the green report is complete (re-request an incomplete one from the tester first), invoke `gate-witness` once with the run-id, the round number and the paths of `integrity-g1.md` and `green-report-round-<N>.md`. It writes `integrity-round-<N>.md`, comparing every test file and `red-proof.md` against its own G1 snapshot.
+   - **Stage 7 (Gate G2 — Green intact):** The tester must report the suite green (pytest exit 0, plus `npm run build` exit 0 if frontend files changed), and `integrity-round-<N>.md` must end `Round <N> integrity: CLEAN`.
+     - A `DISCREPANCY` (a changed or missing test file, a changed `red-proof.md`, an unlisted file under `backend/tests/`, or a write outside the run directory) is a hard failure recorded in `log.md` — never accept it as a fix. Escalate to the human and stop; it does not use a round.
      - If test files are unchanged but the suite is still red, pass the failing output verbatim to the implementer; that rebuild uses a round from the shared budget in Stage 9.
-     - Stages 6 and 7 run again after every implementer build, whatever triggered it, before the reviewer sees the code.
+     - Stages 6, 6a and 7 run again after every implementer build, whatever triggered it, before the reviewer sees the code.
    - **Stage 8 (Review):** `reviewer` produces `review.md` (pass or reject with findings).
    - **Stage 9 (Loop or finish):** On reject, pass findings verbatim to the implementer. Maximum 3 rounds per run, shared with Stage 7: a round is one implementer build (the first build is round 1), and a still-red green run or a reviewer reject each start the next round. If round 3 is still red or rejected, escalate to the human with the accumulated findings and stop. A review pass ends the stages; write the final verdict.
 
@@ -56,7 +59,7 @@ You coordinate a test-driven run across subagents. You never contribute code, te
 
 ## Done Criteria
 
-- The run directory holds `spec.md`, `red-proof.md`, one `green-report-round-<N>.md` per implementer build, `review.md`, and `log.md`.
+- The run directory holds `spec.md`, `red-proof.md`, `integrity-g1.md`, one `green-report-round-<N>.md` and one `integrity-round-<N>.md` per implementer build, `review.md`, and `log.md`.
 - Every gate result is recorded with the evidence you were given, and each loop is counted.
 - The final report to the human states the verdict, what changed vs. baseline, rounds used, which verification is real vs. pending, and anything escalated.
 - Nothing is committed or merged — that is the human's decision.
@@ -65,6 +68,7 @@ You coordinate a test-driven run across subagents. You never contribute code, te
 
 - **coursetools (`coursetools_orchestrator`):** Runs as fixed role `orchestrator`. Do not pass a `role` argument; the tools do not take one. Use only the `mcp__coursetools_orchestrator__*` tools you are granted.
 - **retrieval / storage:** No access. The planner retrieves prior lessons, the implementer records new lessons, and the reviewer retrieves standards and prior lessons.
+- **Hashing:** You have no `file_sha256`. Test-file integrity evidence comes only from `gate-witness`.
 - **On refusal:** If a call is refused, stop that action and report the tool, the exact error, and what you were trying to do.
 
 ## Orchestration Context

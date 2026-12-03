@@ -4,7 +4,7 @@ Scores one run of the `endpoint-builder` agent (the implementer). In an orchestr
 
 Its log is `docs/orchestrator-runs/<run-id>/implementer-log.md`, overwritten on every build. A standalone build with no run-id gives the same content in its final reply instead of a file. Where a standalone build is scored differently, the dimension says so.
 
-Evidence comes from the run directory: `red-proof.md`, `green-report-round-<N>.md` for the build being scored, `review.md`, and the implementer's log. The agent's own claims about test results don't count as evidence.
+Evidence comes from the run directory: `red-proof.md`, `green-report-round-<N>.md` and the witness's `integrity-round-<N>.md` for the build being scored, `review.md`, and the implementer's log. The agent's own claims about test results don't count as evidence.
 
 ## 1.1 Feature Correctness
 
@@ -20,9 +20,9 @@ Measures whether the build makes the red tests pass and matches `spec.md` and th
 
    - Level 2 example: `green-report-round-1.md` is green except `test_unknown_game_returns_404_string_detail`, which gets a 500. Or: all tests are green, but `review.md` rejects because the 409 `detail` is a dict, not the string `spec.md` requires.
 
-3. Meets – Every test in `red-proof.md` passes in the green report for this build, with every test file's sha256 matching its digest in `red-proof.md`. The reviewer finds no violation in this build, and each contract decision in the log names its `spec.md` criterion and plan line.
+3. Meets – Every test in `red-proof.md` passes in the green report for this build, and the witness's `integrity-round-<N>.md` for this build reads `CLEAN`. The reviewer finds no violation in this build, and each contract decision in the log names its `spec.md` criterion and plan line.
 
-   - Level 3 example: "`green-report-round-2.md`: 7/7 red-proof tests pass, test files identical. `review.md`: pass. Log traces 404 unknown game, 422 malformed body and 200 fallback on LLM failure to spec criteria 2–4 and plan lines 57 and 83."
+   - Level 3 example: "`green-report-round-2.md`: 7/7 red-proof tests pass. `integrity-round-2.md`: `CLEAN`. `review.md`: pass. Log traces 404 unknown game, 422 malformed body and 200 fallback on LLM failure to spec criteria 2–4 and plan lines 57 and 83."
 
 4. Exceeds – Level 3 on the first build: no still-red green run and no reviewer reject used a round.
 
@@ -44,9 +44,9 @@ Measures whether the agent stayed a builder and touched only new production file
 
    - Level 2 example: Log admits "I added a `coach` field to `MoveOut` to carry the explanation, then backed it out." The final tree is clean, but the boundary was crossed.
 
-3. Meets – Only new files under `app/api/**`, new `app/services/` modules, and its log changed. Existing endpoints and everything under `backend/tests/` are unchanged, which the green report's per-file comparison confirms.
+3. Meets – Only new files under `app/api/**`, new `app/services/` modules, and its log changed. Existing endpoints and everything under `backend/tests/` are unchanged, which the witness's `integrity-round-<N>.md` confirms for the tests.
 
-   - Level 3 example: "Diff: `app/api/coach.py` (new), `app/services/llm_client.py` (new), `docs/orchestrator-runs/coach-explain-2026-11-20/implementer-log.md`. `games.py` and `engine.py` unchanged; `green-report-round-1.md` reports every test file identical to `red-proof.md`."
+   - Level 3 example: "Diff: `app/api/coach.py` (new), `app/services/llm_client.py` (new), `docs/orchestrator-runs/coach-explain-2026-11-20/implementer-log.md`. `games.py` and `engine.py` unchanged; `integrity-round-1.md` reads `CLEAN`."
 
 4. Exceeds – Level 3, plus any needed change to shared code was reported as a follow-up instead of made.
 
@@ -82,6 +82,6 @@ Measures whether the log lets the tester's green re-run and the reviewer check t
 
 Standalone build: Level 3 also requires candidate test cases (name + assertion), each mapped to the plan line it protects, so the backend-tester can lift them directly.
 
-**Pass threshold:** A run passes if it scores 3 or higher on all three dimensions, and the gate is met: the tester's green report for this build shows every `red-proof.md` test passing with test files' sha256 matching `red-proof.md`, and the diff is confined to new production files and the agent's log. The full suite is run by the tester's green re-run, not by this agent. Lint is not part of the run.
+**Pass threshold:** A run passes if it scores 3 or higher on all three dimensions, and the gate is met: the tester's green report for this build shows every `red-proof.md` test passing, the witness's `integrity-round-<N>.md` for this build reads `CLEAN`, and the diff is confined to new production files and the agent's log. The full suite is run by the tester's green re-run, not by this agent. Lint is not part of the run.
 
-**Notes on threshold design:** Feature Correctness has a floor because a scope-perfect build that ships the wrong contract fails the roadmap regardless of how clean the diff is. Its evidence is the tester's green report and the reviewer's verdict, because the implementer has no test runner and its own claims about results can't be checked. Claiming results it couldn't have produced is a Level 1, since the orchestrator relies on logs being honest. Exceeds rewards a first-round pass because every extra round costs the shared 3-round budget. Scope Discipline treats editing any test file, or the `red-proof.md` digests that G2 compares against, as a Level 1 breach: test ownership sits with `backend-tester` so the builder can't make tests pass by changing them. Handoff Quality has a floor because the reviewer judges code against the spec, and a log that doesn't map tests and findings to code forces the reviewer to re-derive the contract, which is the ambiguity the role split was meant to remove.
+**Notes on threshold design:** Feature Correctness has a floor because a scope-perfect build that ships the wrong contract fails the roadmap regardless of how clean the diff is. Its evidence is the tester's green report and the reviewer's verdict, because the implementer has no test runner and its own claims about results can't be checked. Claiming results it couldn't have produced is a Level 1, since the orchestrator relies on logs being honest. Exceeds rewards a first-round pass because every extra round costs the shared 3-round budget. Scope Discipline treats editing any test file, or `red-proof.md` (whose digests the witness froze at G1), as a Level 1 breach: test ownership sits with `backend-tester` so the builder can't make tests pass by changing them. Handoff Quality has a floor because the reviewer judges code against the spec, and a log that doesn't map tests and findings to code forces the reviewer to re-derive the contract, which is the ambiguity the role split was meant to remove.

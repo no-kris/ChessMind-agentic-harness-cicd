@@ -75,6 +75,21 @@
         "COURSETOOLS_ROLE": "reviewer"
       }
     },
+    "coursetools_witness": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--with",
+        "mcp>=1.2,<2",
+        "python",
+        "mcp/tools_server.py"
+      ],
+      "env": {
+        "COURSETOOLS_ROLE": "witness"
+      }
+    },
     "storage": {
       "type": "http",
       "url": "http://127.0.0.1:8001/mcp"

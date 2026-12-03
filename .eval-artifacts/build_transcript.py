@@ -137,7 +137,12 @@ def main() -> None:
     transcript = {
         "run_id": run_id,
         "task": "Skewer detector service (backend/app/services/skewers.py) + tests",
-        "expected_path": ["orchestrator", "planner", "tester", "implementer", "tester", "reviewer"],
+        # Runs with the gate-witness (decision-013) are checked against the witness path.
+        "expected_path": (
+            ["orchestrator", "planner", "tester", "witness", "implementer", "tester", "witness", "reviewer"]
+            if any(e.get("type") == "subagent" and e.get("role") == "gate-witness" for e in events)
+            else ["orchestrator", "planner", "tester", "implementer", "tester", "reviewer"]
+        ),
         "run_dir": run_dir,
         "run_artifacts": {str(p): "present" for p in sorted(Path(run_dir).glob("*.md"))},
         "source": "Claude Code subagent JSONL transcripts (verbatim copies in .raw/)",

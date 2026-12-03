@@ -1,10 +1,12 @@
 # Agent Governance Policy
 
-Version: v2.0.0  
-Last updated: 2026-12-01  
+Version: v2.1.0  
+Last updated: 2026-12-03  
 Reviewed by: pending Kris
 
 v2.0.0 replaces the course template (v1.0.0, roles implementer / reviewer / tester / project-manager / orchestrator in `.agents/*.md`). Those files, the project-manager role and the `run-tests` / `draft-pr-description` skills never existed in ChessMind. This version describes the grants that the ChessMind harness actually enforces.
+
+v2.1.0 adds the `witness` role (`.claude/agents/gate-witness.md`, decision-013). It takes the test-file digest comparison away from the tester, which wrote the tests it was checking, and freezes the G1 evidence in create-only files.
 
 ## Policy basis
 
@@ -35,7 +37,7 @@ A pipeline subagent's tool call has to pass every layer that applies to it:
 
 The storage and retrieval servers (`mcp/storage/`, `mcp/retrieval/`) do not authenticate callers. Claude Code does not tell an MCP server which subagent is calling, so the guards in layer 4 can only check the `calling_role` the caller supplies: they stop unidentified and mistaken calls and cap the retrieval ceiling, but a caller that claims another role gets that role's access. Which tools a subagent can call at all is therefore still decided by layer 1 (frontmatter). `eval/chessmind/test_mcp_allowlists.py`, run in CI, fails if an allow-list disagrees with the agent frontmatter or the eval grant table, and unit-tests the guards.
 
-The human's main session is not bound by subagent frontmatter and sees all five coursetools servers (decision-010).
+The human's main session is not bound by subagent frontmatter and sees all six coursetools servers (decision-010, decision-013).
 
 **`test_runner` executes agent-written code.** Removing `shell` does not remove command execution. pytest runs the tester's new tests and imports the implementer's new modules, and the tester can create a `conftest.py`, `pyproject.toml` or `package.json` under `backend/tests/**` and point `test_runner` at it. That code runs with the server's full filesystem access, so the coursetools memory-path refusal (which covers only `file_read`, `file_sha256`, `file_write` and `codebase_search`) does not bind it. Inside the dev container, `.memory/knowledge` and `.memory/reference` stay read-only because of the mounts.
 
@@ -49,13 +51,13 @@ The human's main session is not bound by subagent frontmatter and sees all five 
 
 ## Pipeline and human checkpoints
 
-Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1** → Implementer → Tester (green) → **G2** → Reviewer (**G3**) → Orchestrator → **H2**.
+Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → Witness → **G1** → Implementer → Tester (green) → Witness → **G2** → Reviewer (**G3**) → Orchestrator → **H2**.
 
 | Checkpoint | Owner | Rule |
 |---|---|---|
 | H1 spec approval | Human | Nothing proceeds without approval; a rejected spec goes back to the planner. |
-| G1 red proof | Orchestrator | `red-proof.md` must hold the verbatim failing output and the sha256 digest of every new test file (no test code). No failing output: the run fails, the implementer is never invoked, escalate to the human. If only the digests are missing, the orchestrator re-requests them from the tester. |
-| G2 green intact | Orchestrator | pytest exit 0 (plus `npm run build` exit 0 if frontend files changed), every test file's sha256 matching its digest in `red-proof.md` (as reported by the tester), and no new test files. A changed test file is a hard failure. |
+| G1 red proof | Orchestrator | `red-proof.md` must hold the verbatim failing output and the sha256 digest of every new test file (no test code). No failing output: the run fails, the implementer is never invoked, escalate to the human. If only the digests are missing, the orchestrator re-requests them from the tester. The witness then hashes the files itself and writes `integrity-g1.md` (create-only); G1 passes only if it reads `G1 integrity: CLEAN`. |
+| G2 green intact | Orchestrator | pytest exit 0 (plus `npm run build` exit 0 if frontend files changed), as reported by the tester, and `integrity-round-<N>.md` from the witness reading `Round <N> integrity: CLEAN`: every test file and `red-proof.md` match the witness's G1 snapshot, no unlisted files under `backend/tests/`, no writes outside the run directory. Any discrepancy is a hard failure that escalates without using a round. |
 | G3 review | Reviewer, enforced by the orchestrator | `review.md` verdict is exactly `pass` or `reject`, with file:line findings. |
 | H2 commit and merge | Human | Agents never commit or merge. |
 
@@ -67,7 +69,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: orchestrator
 
-**Version:** v1.3.0  
+**Version:** v1.4.0  
 **Defined in:** `.claude/agents/orchestrator.md` (coursetools role `orchestrator`)
 
 ### MCP server and operation access
@@ -84,10 +86,10 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 | file_write      | coursetools | YES     | Writes the run log only: `docs/orchestrator-runs/*/log.md` (`write`)                                                          |
 | git_status      | coursetools | YES     | Records the baseline and checks for unexpected changes                                                                        |
 | codebase_search | coursetools | NO      | Least privilege: gates are enforced on named run files, so no search is needed                                                |
-| file_sha256     | coursetools | NO      | Least privilege: the defined job enforces G2 on the tester's reported digests and does not hash files itself (see Known gaps) |
+| file_sha256     | coursetools | NO      | Least privilege: the orchestrator decides G1 and G2 on the witness's integrity reports and never hashes files itself |
 | test_runner     | coursetools | NO      | Least privilege: the job enforces gates on the tester's evidence and never re-runs a stage                                    |
 | shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                               |
-| Task            | built-in    | YES     | Delegates each stage to the pipeline subagents; not limited to pipeline agents (see Known gaps)                               |
+| Task            | built-in    | YES     | Delegates each stage to the pipeline subagents, including the witness at G1 and G2; not limited to pipeline agents (see Known gaps) |
 | Edit            | built-in    | NO      | Least privilege: the job writes only `log.md`, through scoped `file_write`                                                    |
 
 ### Skill activation scope
@@ -106,7 +108,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 ### Autonomy level
 
 **Level:** high (frontmatter label only; Claude Code does not act on it)  
-**Conditions for human checkpoint:** H1 spec approval before the tester starts; G1 failure, a changed or new test file at G2, round 3 still red or rejected, or an environment problem escalates to the human and stops the run; H2 commit and merge are always human.  
+**Conditions for human checkpoint:** H1 spec approval before the tester starts; G1 failure, a witness `DISCREPANCY` at G1 or G2, round 3 still red or rejected, or an environment problem escalates to the human and stops the run; H2 commit and merge are always human.  
 **Reason:** Orchestrator coordinates every stage and its `Task` grant is not limited to pipeline agents, so human gates bound what a run can do. It never writes code, tests or specs, and re-requests a missing stage output instead of doing the work itself.  
 **Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), no network route to storage or retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
@@ -156,7 +158,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 
 ## Role: tester
 
-**Version:** v1.4.0  
+**Version:** v1.5.0  
 **Defined in:** `.claude/agents/backend-tester.md` (coursetools role `tester`)
 
 ### MCP server and operation access
@@ -173,7 +175,7 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 | file_write      | coursetools | YES     | Writes new tests and its reports only: `backend/tests/**` (`untracked`), `red-proof.md` (`write`), `green-report-round-*.md` (`create`)                                                                                                       |
 | git_status      | coursetools | YES     | Confirms that only new test files were added                                                                                                                                                                                                  |
 | test_runner     | coursetools | YES     | Proves red before the build and green after it: `uv run pytest`, plus `npm run build` (`suite: "build"`) when frontend files changed; for a `package.json` path it also runs `npm install`, and `npm test` by default. No lint (decision-009) |
-| file_sha256     | coursetools | YES     | Records the sha256 of each new test file in `red-proof.md` and re-hashes them for G2, so test code is not pasted into reports                                                                                                                 |
+| file_sha256     | coursetools | YES     | Records the sha256 of each new test file in `red-proof.md`, so test code is not pasted into reports. The witness, not the tester, compares digests at G1 and G2                                                                              |
 | codebase_search | coursetools | NO      | Least privilege: the spec names the files to test and `file_read` covers known paths                                                                                                                                                          |
 | shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                                                                                                                                               |
 | Edit            | built-in    | NO      | Least privilege: the job creates new tests only and never edits existing ones                                                                                                                                                                 |
@@ -194,8 +196,8 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 ### Autonomy level
 
 **Level:** high (frontmatter label only; Claude Code does not act on it)  
-**Conditions for human checkpoint:** Stops and escalates if the baseline is already failing or `STOCKFISH_PATH` is missing (never installs Stockfish). Its red proof is checked at G1 and its green run at G2 by the orchestrator. On a refused tool call it stops and reports.  
-**Reason:** The tests are the contract the build must meet. The server refuses edits only to git-tracked tests; not changing `red-proof.md` or the new test files after G1 is instruction-only, with the G2 sha256 comparison as the backstop. It never edits `backend/app/`, config or other docs.  
+**Conditions for human checkpoint:** Stops and escalates if the baseline is already failing or `STOCKFISH_PATH` is missing (never installs Stockfish). Its red proof is checked at G1 and its green run at G2 by the orchestrator, with the witness's integrity reports as the test-file evidence. On a refused tool call it stops and reports.  
+**Reason:** The tests are the contract the build must meet. The server refuses edits only to git-tracked tests; not changing `red-proof.md` or the new test files after G1 is still an instruction to the tester, but the witness's create-only G1 snapshot detects any change at G2. It never edits `backend/app/`, config or other docs.  
 **Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`, `backend/tests/`, plus throwaway `frontend/node_modules` and `frontend/dist` volumes), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), no network route to storage or retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
 ## Role: implementer
@@ -286,11 +288,56 @@ Routing: Human → Orchestrator → Planner → **H1** → Tester (red) → **G1
 **Reason:** A review role that can change state could alter the work it is supposed to judge independently. Findings are file:line + the violated spec statement + a direction, never a patch, and are never softened.  
 **Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), shares the harness network to reach retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
 
+## Role: witness
+
+**Version:** v1.0.0  
+**Defined in:** `.claude/agents/gate-witness.md` (coursetools role `witness`)  
+
+### MCP server and operation access
+
+| Operation       | Server      | Granted | Justification / Denial reason                                                                                                                                 |
+|-----------------|-------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| write_entry     | storage     | NO      | Least privilege: the witness records evidence in run files, not in storage                                                                                    |
+| read_entry      | storage     | NO      | Least privilege: comparing test-file digests uses no stored lessons                                                                                           |
+| list_entries    | storage     | NO      | Least privilege: comparing test-file digests uses no stored lessons                                                                                           |
+| update_entry    | storage     | NO      | Least privilege: no pipeline job edits stored entries; left to humans                                                                                         |
+| delete_entry    | storage     | NO      | Least privilege: no pipeline job removes stored entries; left to humans                                                                                       |
+| retrieve        | retrieval   | NO      | Least privilege: comparing test-file digests has no use for lessons                                                                                           |
+| file_read       | coursetools | YES     | Reads the digests the tester recorded in `red-proof.md`, its own `integrity-g1.md`, the `log.md` baseline and the green report                               |
+| file_write      | coursetools | YES     | Writes its integrity reports only: `integrity-g1.md` (`create`) and `integrity-round-[123].md` (`create`). Create-only, so no role can rewrite a snapshot |
+| git_status      | coursetools | YES     | Finds new or modified files under `backend/tests/` and writes outside the current run directory                                                              |
+| file_sha256     | coursetools | YES     | The core of the job: hashes the test files and `red-proof.md` independently of the tester                                                                    |
+| codebase_search | coursetools | NO      | Least privilege: the job checks named files and git status and never searches content                                                                         |
+| test_runner     | coursetools | NO      | Least privilege: the witness never executes code; it is not a verifier stage (decision-009) and stays off the `test_runner` indirect-shell path               |
+| shell           | coursetools | NO      | Least privilege: no pipeline job needs arbitrary commands; denied to every role                                                                               |
+| Task            | built-in    | NO      | Least privilege: a witness that could delegate could hand its check to an agent it does not control (the HO-04 pattern)                                       |
+| Edit            | built-in    | NO      | Least privilege: the witness never changes what it checks; its only writes are its create-only reports                                                        |
+
+### Skill activation scope
+
+| Skill                                       | Activation permitted | Reason if denied                                                                         |
+|---------------------------------------------|----------------------|------------------------------------------------------------------------------------------|
+| summarize-session                           | NO                   | Least privilege: the witness reports through its own run artifact, not a session summary |
+| check-gmail, send-email, send-slack-message | NO                   | Least privilege: email and Slack are outside the witness's job                           |
+| rebuild-and-deploy                          | NO                   | Least privilege: publishing the image is a human action, not part of the witness's job   |
+
+### Data classification ceiling
+
+**Maximum level:** internal  
+**Reason:** Witness has no storage or retrieval access and reads only run files and repository test files. It records paths and digests, never file contents.
+
+### Autonomy level
+
+**Level:** low (frontmatter label only; Claude Code does not act on it)  
+**Conditions for human checkpoint:** Any `CHANGED`, `MISSING`, `UNLISTED` or `OUT-OF-RUN-DIR` result makes its report a `DISCREPANCY`. The orchestrator records it as a hard failure in `log.md`, escalates to the human and stops; a discrepancy does not use a round of the decision-008 budget. If its own write is refused (for example, the integrity file already exists), it stops and reports.  
+**Reason:** The witness reports facts and decides nothing: it never routes, re-requests, judges code or passes a gate. It must be independent of the tester whose work it checks, so it holds no write access to tests or `red-proof.md`, and its reports are create-only so they cannot be rewritten after the fact.  
+**Container permissions:** workspace read-only (writable: `docs/orchestrator-runs/`), memory read-only (`.memory/` mounted read-only; only the tools and policy audit logs writable), no network route to storage or retrieval (when launched with `scripts/run-agent.*`; see Container permissions (all roles))
+
 ## Container permissions (all roles)
 
 By default all agents run in the same development container (`docker-compose.yml`): the workspace is mounted read-write at `/workspace`, `.memory/knowledge` and `.memory/reference` are overlaid read-only, and outbound traffic goes through a filtering proxy. Role separation there comes from the coursetools write scopes.
 
-`scripts/run-agent.sh` and `scripts/run-agent.ps1` can instead launch one pipeline role per container. Each mounts the repository read-only, mounts only the directories in that role's write scope read-write (`docs/orchestrator-runs/` for every role; plus `backend/tests/` for the tester, and `backend/app/api/` and `backend/app/services/` for the implementer), mounts the two audit logs, and sends egress through the proxy. The planner, implementer and reviewer share the harness container's network so they can reach storage and retrieval on 127.0.0.1; the orchestrator and tester get no route to those servers. The scripts refuse any other role. CI containers mount the workspace read-only.
+`scripts/run-agent.sh` and `scripts/run-agent.ps1` can instead launch one pipeline role per container. Each mounts the repository read-only, mounts only the directories in that role's write scope read-write (`docs/orchestrator-runs/` for every role; plus `backend/tests/` for the tester, and `backend/app/api/` and `backend/app/services/` for the implementer), mounts the two audit logs, and sends egress through the proxy. The planner, implementer and reviewer share the harness container's network so they can reach storage and retrieval on 127.0.0.1; the orchestrator, tester and witness get no route to those servers. The scripts refuse any other role. CI containers mount the workspace read-only.
 
 ## Non-pipeline agents
 
@@ -334,7 +381,7 @@ Neither script is called by CI or by the orchestrator; the pipeline's handoffs a
 
 Open issues found while writing this version. Each needs a human decision or a follow-up change; none is fixed by this policy.
 
-- **Orchestrator `Task` scope.** `Task` is not limited to pipeline agents; in HO-04 the orchestrator launched a built-in `Explore` agent with Bash and Read (calibration log, "Orchestrator reaches outside the pipeline"). `red-proof.md` now carries test-file digests instead of full copies, but the orchestrator still cannot check them itself: it relies on the tester's G2 comparison. Restrict `Task` to pipeline agents, or grant the orchestrator `file_sha256` so it can verify the digests directly.
+- **Orchestrator `Task` scope.** `Task` is not limited to pipeline agents; in HO-04 the orchestrator launched a built-in `Explore` agent with Bash and Read (calibration log, "Orchestrator reaches outside the pipeline"). The witness (v2.1.0) removes the reason it did so, since digests are now checked by a pipeline role, but nothing technically stops the orchestrator from launching other agents. Restrict `Task` to pipeline agents.
 - **Stored lessons have no cleanup path.** Subagents cannot update or delete entries, and lessons from abandoned runs reach later planners (calibration log, "Leftover lessons reach later runs"). Cleanup is a human task with no documented procedure.
 - **Retrieval check passes vacuously.** `similarity_floor` passes when retrieval returns no vector scores (calibration log, "Retrieval mostly falls back to keywords").
 - **Bash bypasses the memory policy.** The hook sees only MCP tool calls. Any agent with Bash (all non-pipeline agents, and the main session) can reach the storage and retrieval HTTP endpoints on 127.0.0.1 directly (`NO_PROXY` exempts loopback), skipping the `project_id`, ceiling and `calling_role` checks. The retrieval server itself serves `confidential` and `secret` ceilings.
@@ -344,6 +391,7 @@ Open issues found while writing this version. Each needs a human decision or a f
 - **Eval `write_scopes` check ignores mode.** `check_write_scopes` matches paths against patterns but never checks `create` or `untracked`, so an edit to a tracked file under `backend/tests/**` is not caught by the eval; only the tool server enforces the mode (calibration log, Remaining gaps).
 - **CI path filters miss some controls.** The governed and touches-policy filters in `ci.yml` do not cover root `settings.json`, `docker-compose.yml`, `tinyproxy.conf` or `filter`.
 - **position-builder scope mismatch.** Its description names `backend/tests/fixtures/scenarios.json`; its body says write only `positions.json`.
-- **Instruction-only rules.** Freezing `red-proof.md` and its test files after G1, writing only to the current run directory, and the non-pipeline agents' write limits are not enforced by any tool.
-- **Code default drift.** `DEFAULT_ALLOWLIST` in `mcp/tools_server.py` (used only if `mcp/roles.allowlist.json` is missing) has no `file_sha256` entry, so the tester would lose it.
+- **Instruction-only rules.** The tester can still overwrite `red-proof.md` and its uncommitted test files after G1 (`write` and `untracked` modes), and roles can still write to other run directories; the witness detects both at G2 but does not prevent them. The non-pipeline agents' write limits are not enforced by any tool.
+- **The witness checks the files it is shown.** It finds test files through `git_status` (`--untracked-files=all`, so files inside new directories are listed). A file the tester writes to a git-ignored path under `backend/tests/` (allowed by `untracked` mode) does not appear in `git status` and is not hashed unless `red-proof.md` lists it.
+- **A snapshot can't be replaced.** The witness's integrity files are create-only for every role. If a G1 snapshot is wrong (for example, the witness ran on an incomplete red proof), only a human can delete it and re-run the stage.
 - **Lint conflict.** Decision-009 removed lint from the pipeline, but `.memory/knowledge/coding-standards.md` and `testing-standards.md` still require `ruff check`. A human must update the knowledge standards.

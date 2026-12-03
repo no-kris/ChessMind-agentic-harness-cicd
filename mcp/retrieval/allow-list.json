@@ -19,6 +19,10 @@
     "reviewer": {
       "granted": true,
       "classification_ceiling": "internal"
+    },
+    "witness": {
+      "granted": false,
+      "denial_reason": "Least privilege: comparing test-file digests has no use for lessons"
     }
   }
 }

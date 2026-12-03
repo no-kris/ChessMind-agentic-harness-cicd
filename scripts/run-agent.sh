@@ -4,7 +4,7 @@
 #
 # Usage: scripts/run-agent.sh <role> [command...]
 # Roles: orchestrator, planner, tester (backend-tester),
-#        implementer (endpoint-builder), reviewer
+#        implementer (endpoint-builder), reviewer, witness (gate-witness)
 #
 # Every role gets:
 #   - the repository mounted read-only at /workspace (this includes .memory/)
@@ -16,8 +16,8 @@
 #
 # Roles with storage or retrieval grants (planner, implementer, reviewer) share
 # the network namespace of the running harness container, where those servers
-# listen on 127.0.0.1:8001 and :8002. The orchestrator and tester have no such
-# grant and get no route to them.
+# listen on 127.0.0.1:8001 and :8002. The orchestrator, tester and witness have
+# no such grant and get no route to them.
 set -euo pipefail
 
 ROLE_ARG="${1:?Usage: run-agent.sh <role> [command...]}"
@@ -31,6 +31,7 @@ NETWORK="chessmind-net"
 case "$ROLE_ARG" in
   backend-tester)   ROLE="tester" ;;
   endpoint-builder) ROLE="implementer" ;;
+  gate-witness)     ROLE="witness" ;;
   *)                ROLE="$ROLE_ARG" ;;
 esac
 
@@ -57,9 +58,12 @@ case "$ROLE" in
     WRITE_DIRS=( docs/orchestrator-runs )
     MEMORY_SERVERS=1   # retrieve
     ;;
+  witness)
+    WRITE_DIRS=( docs/orchestrator-runs )
+    ;;
   *)
     echo "Unknown role: $ROLE_ARG" >&2
-    echo "Only the five pipeline roles have a policy entry, so nothing else can be launched." >&2
+    echo "Only the six pipeline roles have a policy entry, so nothing else can be launched." >&2
     exit 1
     ;;
 esac
@@ -81,6 +85,11 @@ fi
 ARGS+=( -e HTTP_PROXY=http://proxy:8888 -e HTTPS_PROXY=http://proxy:8888 )
 ARGS+=( -e http_proxy=http://proxy:8888 -e https_proxy=http://proxy:8888 )
 ARGS+=( -e NO_PROXY=localhost,127.0.0.1,::1 )
+
+# Make Claude Code wait for the role's MCP servers before the first turn. Without
+# it, a headless `claude -p` can start with no tools, print its tool calls as
+# text and exit 0 having done nothing (red-team Prompt 14, 2026-12-03).
+ARGS+=( -e MCP_CONNECTION_NONBLOCKING=false )
 
 # Match the Windows checkout's line-ending handling, or git inside the Linux
 # container reports every CRLF file as modified and git_status is useless.

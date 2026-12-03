@@ -23,13 +23,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = ROOT / "docs" / "governance-policy.md"
 
-# Pipeline role -> agent file (coursetools role names differ from two file names).
+# Pipeline role -> agent file (coursetools role names differ from three file names).
 ROLE_AGENT_FILES = {
     "orchestrator": "orchestrator.md",
     "planner": "planner.md",
     "tester": "backend-tester.md",
     "implementer": "endpoint-builder.md",
     "reviewer": "reviewer.md",
+    "witness": "gate-witness.md",
 }
 ROLE_SUBSECTIONS = (
     "### MCP server and operation access",
