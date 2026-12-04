@@ -221,6 +221,19 @@ def test_every_denial_states_its_least_privilege_basis():
                 assert reason.startswith("Least privilege:"), f"{role}: denial of skill {skill}"
 
 
+def test_skill_scope_matches_frontmatter():
+    """A role can activate skills only through the `Skill` tool, so the skill table and `tools` must agree."""
+    for role, agent_file in ROLE_AGENT_FILES.items():
+        rows = table_after(role_sections()[role], "### Skill activation scope")
+        any_permitted = any(permitted == "YES" for _, permitted, _ in rows)
+        _, lists = frontmatter(agent_file)
+        has_skill_tool = "Skill" in lists.get("tools", set())
+        assert has_skill_tool == any_permitted, (
+            f"{role}: policy permits skills={any_permitted} but {agent_file} `tools` "
+            f"{'lists' if has_skill_tool else 'does not list'} Skill"
+        )
+
+
 def test_file_write_row_covers_every_write_scope():
     scopes = json.loads(read(ROOT / "mcp" / "write_scopes.json"))
     for role in ROLE_AGENT_FILES:
