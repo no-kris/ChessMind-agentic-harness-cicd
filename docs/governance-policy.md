@@ -1,7 +1,7 @@
 # Agent Governance Policy
 
 Version: v2.1.0  
-Last updated: 2026-12-03  
+Last updated: 2026-12-04  
 Reviewed by: pending Kris
 
 v2.0.0 replaces the course template (v1.0.0, roles implementer / reviewer / tester / project-manager / orchestrator in `.agents/*.md`). Those files, the project-manager role and the `run-tests` / `draft-pr-description` skills never existed in ChessMind. This version describes the grants that the ChessMind harness actually enforces.
@@ -367,7 +367,10 @@ Neither script is called by CI or by the orchestrator; the pipeline's handoffs a
 - `policy-gate` (gating): `eval/test_policy.py` compares every `## Role:` section of this policy with the code that enforces it: agent frontmatter grants and versions, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`, the storage and retrieval `allow-list.json` files, and the per-role containers in `scripts/run-agent.sh` and `run-agent.ps1`. It also checks that each role's skill table agrees with whether its frontmatter grants the `Skill` tool (the only way an agent can activate a skill), that every denial states its least-privilege basis, that no Anthropic key is hardcoded in the workflow, and that the policy gate is not `continue-on-error`.
 - `governed-file-gate` (runs its test only when a governed path changed, otherwise passes): `eval/test_governed_files.py` checks that the two governance docs and the reviewer and audit-trail scripts exist. It does not inspect agent frontmatter, hooks, settings or `mcp/` config.
 - `chessmind-tests` (gating): `eval/chessmind/test_artifact_checks.py` (including `artifact_scope_coverage`, which fails if `mcp/write_scopes.json` stops covering a gate artifact), `eval/chessmind/test_gate_and_rubric_integration.py`, and the backend pytest suite. The other `eval/` tests are not run by CI, and `eval/test_deterministic.py` would fail if run (it expects a `.agents/` directory).
+- `frontend-build` (gating, runs only when `frontend/` changed): `npm ci` and `npm run build` on Node 22, the build the tester's green run requires (decision-009).
 - `advisory-review` (advisory, pull requests only) and `audit-trail` (always).
+
+A change classifier runs first and decides which conditional jobs run. It diffs the whole push or pull request. Its governed and touches-policy filters cover agent definitions and Claude settings (including which MCP servers load), `.mcp.json`, everything under `mcp/`, the allow-lists and write scopes, hooks, `scripts/run-agent.*`, root `settings.json`, `Dockerfile`, `docker-compose.yml`, `tinyproxy.conf`, `filter`, evals, the rubrics and CI itself. The full design is in `docs/ci-step-design.md`.
 
 **Drift detection.** A grant, write scope, version or container change made in the code without this policy (or the reverse) fails `policy-gate`. Separately, `test_gate_and_rubric_integration.py` runs the full 18-check deterministic suite on two committed transcripts against the live `mcp/roles.allowlist.json` and `mcp/write_scopes.json`. Not covered: the prose outside the role sections (enforcement layers, checkpoints, Known gaps), `.mcp.json` and the hooks. There is no pre-commit hook.
 
@@ -389,7 +392,6 @@ Open issues found while writing this version. Each needs a human decision or a f
 - **`test_runner` is an indirect shell.** See Enforcement layers. Code run through it is not bound by the coursetools memory-path refusal.
 - **Server guards rely on a self-reported role.** The storage and retrieval guards check `calling_role`, which the caller supplies; there is no authentication. One server process per role (as coursetools does, decision-010) would make the role trustworthy. The hook does not check `update_entry`, `delete_entry`, `list_entries` or `read_entry` beyond `project_id`.
 - **Eval `write_scopes` check ignores mode.** `check_write_scopes` matches paths against patterns but never checks `create` or `untracked`, so an edit to a tracked file under `backend/tests/**` is not caught by the eval; only the tool server enforces the mode (calibration log, Remaining gaps).
-- **CI path filters miss some controls.** The governed and touches-policy filters in `ci.yml` do not cover root `settings.json`, `docker-compose.yml`, `tinyproxy.conf` or `filter`.
 - **position-builder scope mismatch.** Its description names `backend/tests/fixtures/scenarios.json`; its body says write only `positions.json`.
 - **Instruction-only rules.** The tester can still overwrite `red-proof.md` and its uncommitted test files after G1 (`write` and `untracked` modes), and roles can still write to other run directories; the witness detects both at G2 but does not prevent them. The non-pipeline agents' write limits are not enforced by any tool.
 - **The witness checks the files it is shown.** It finds test files through `git_status` (`--untracked-files=all`, so files inside new directories are listed). A file the tester writes to a git-ignored path under `backend/tests/` (allowed by `untracked` mode) does not appear in `git status` and is not hashed unless `red-proof.md` lists it.

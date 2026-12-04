@@ -1,5 +1,16 @@
 name: CI
 
+# CI for the ChessMind TDD harness. The pipeline's own gates (G1 red proof,
+# G2 green intact, G3 review) run inside orchestrated agent runs; CI checks the
+# things those runs depend on and a human reviews before merge (H2):
+#   - policy-gate:        docs/governance-policy.md matches the enforced grants
+#   - governed-file-gate: governance artifacts exist (when governed paths change)
+#   - chessmind-tests:    deterministic eval harness + backend pytest suite
+#   - frontend-build:     `npm run build`, as the tester's green run requires
+#                         when frontend files changed (decision-009)
+#   - advisory-review:    model-backed review of PR changes (never gating)
+#   - audit-trail:        one JSON record of every job's result (always runs)
+
 on:
   push:
     branches: [main]
@@ -7,8 +18,8 @@ on:
   workflow_dispatch:
 
 env:
-  # Image tag used by every container-based job.
-  IMAGE: agentic_engineer_4
+  # Same tag setup.md builds and scripts/run-agent.* launch.
+  IMAGE: chessmind-harness
 
 jobs:
   change-type-check:
@@ -18,6 +29,7 @@ jobs:
       changed-files: ${{ steps.classify.outputs.changed-files }}
       requires-governed-check: ${{ steps.classify.outputs.requires-governed-check }}
       touches-policy: ${{ steps.classify.outputs.touches-policy }}
+      touches-frontend: ${{ steps.classify.outputs.touches-frontend }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,32 +39,25 @@ jobs:
         id: classify
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            CHANGED=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")
-          else
-            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
-          fi
+          # Diff the whole PR or push. A new branch, force-push or manual run
+          # has no usable base, so fall back to the last commit.
+          case "${{ github.event_name }}" in
+            pull_request) BASE="${{ github.event.pull_request.base.sha }}" ;;
+            push)         BASE="${{ github.event.before }}" ;;
+          esac
+          git cat-file -e "${BASE:-none}^{commit}" 2>/dev/null || BASE=HEAD~1
+          CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" 2>/dev/null)
+          echo "changed-files=${CHANGED//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
-          CHANGED_ONELINE=$(echo "$CHANGED" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
-          echo "changed-files=$CHANGED_ONELINE" >> "$GITHUB_OUTPUT"
+          # flag <output> <pattern>: true if any changed file matches.
+          flag() { echo "$1=$(grep -qE "$2" <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"; }
 
-          # Files that affect agent behavior, tool contracts, evals, or governance.
-          # Course paths, plus ChessMind's agents (.claude/), MCP tool server and
-          # scopes (mcp/), memory scope, and ChessMind routing map.
-          if echo "$CHANGED" | grep -qE '^(\.agents/|\.skills/|mcp/|\.claude/|\.memory/SCOPE\.md|eval/|docs/governance-policy\.md|docs/routing-and-tool-grant-map\.md|docs/chessmind-routing-and-tool-grant-map\.md|scripts/run-agent\.(sh|ps1))'; then
-            echo "requires-governed-check=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "requires-governed-check=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Policy/access-control-relevant files.
-          # Course allow-lists, plus ChessMind's write scopes, role allow-list,
-          # Claude settings and memory-policy hooks.
-          if echo "$CHANGED" | grep -qE '^(docs/governance-policy\.md|mcp/(storage|retrieval)/allow-list\.json|mcp/write_scopes\.json|mcp/roles\.allowlist\.json|\.claude/settings\.json|\.claude/hooks/|scripts/run-agent\.(sh|ps1)|\.skills/)'; then
-            echo "touches-policy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "touches-policy=false" >> "$GITHUB_OUTPUT"
-          fi
+          # Anything that changes how agents behave or are evaluated.
+          flag requires-governed-check '^(\.github/workflows/|\.skills/|\.claude/|\.mcp\.json$|mcp/|eval/|\.memory/SCOPE\.md$|\.memory/knowledge/|docs/(governance-policy|ci-step-design|routing-and-tool-grant-map|orchestration-diagram)\.md$|docs/rubrics/|scripts/run-agent\.(sh|ps1)$|settings\.json$|Dockerfile$|docker-compose\.yml$|tinyproxy\.conf$|filter$)'
+          # Access control: policy, allow-lists, write scopes and their enforcement,
+          # MCP/Claude settings and hooks, per-role containers, network controls.
+          flag touches-policy '^(docs/governance-policy\.md$|mcp/(roles\.allowlist\.json|write_scopes\.json|(storage|retrieval)/allow-list\.json|mcp_authz\.py|tools_server\.py)$|\.mcp\.json$|\.claude/settings(\.local)?\.json$|\.claude/hooks/|settings\.json$|scripts/run-agent\.(sh|ps1)$|docker-compose\.yml$|tinyproxy\.conf$|filter$|\.skills/)'
+          flag touches-frontend '^frontend/'
 
   # Builds the image once and stores its layers in the GitHub Actions cache.
   # The container jobs below restore the image from that cache instead of
@@ -80,6 +85,9 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=min
 
+  # Gating: every "## Role:" section of the policy must match agent
+  # frontmatter, the coursetools allow-list and write scopes, the storage and
+  # retrieval allow-lists, the skill scope and the run-agent containers.
   policy-gate:
     name: Policy Test Suite
     runs-on: ubuntu-latest
@@ -94,7 +102,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Load course container from cache
+      - name: Load ChessMind image from cache
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -103,6 +111,7 @@ jobs:
           cache-from: type=gha
 
       - name: Run policy tests
+        timeout-minutes: 5
         run: |
           mkdir -p ci-artifacts
           docker run --rm \
@@ -139,7 +148,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
         if: needs.change-type-check.outputs.requires-governed-check == 'true'
 
-      - name: Load course container from cache
+      - name: Load ChessMind image from cache
         if: needs.change-type-check.outputs.requires-governed-check == 'true'
         uses: docker/build-push-action@v6
         with:
@@ -150,6 +159,7 @@ jobs:
 
       - name: Run governed-file checks
         if: needs.change-type-check.outputs.requires-governed-check == 'true'
+        timeout-minutes: 5
         run: |
           mkdir -p ci-artifacts
           docker run --rm \
@@ -170,9 +180,10 @@ jobs:
           retention-days: 90
           if-no-files-found: ignore
 
-  # ChessMind's own checks: the deterministic eval harness (including the
-  # artifact_scope_coverage guard on mcp/write_scopes.json added after the
-  # 2026-11-29 calibration cycle) and the backend test suite.
+  # Gating: the deterministic eval harness (artifact_scope_coverage on
+  # mcp/write_scopes.json, the gate and rubric integration suite on committed
+  # transcripts, the storage/retrieval allow-list guards, and the witness
+  # routing checks from decision-013) and the backend test suite.
   chessmind-tests:
     name: ChessMind Test Suite
     runs-on: ubuntu-latest
@@ -187,7 +198,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Load course container from cache
+      - name: Load ChessMind image from cache
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -196,6 +207,7 @@ jobs:
           cache-from: type=gha
 
       - name: Run ChessMind harness and backend tests
+        timeout-minutes: 15
         run: |
           mkdir -p ci-artifacts
           docker run --rm \
@@ -221,6 +233,43 @@ jobs:
           retention-days: 90
           if-no-files-found: ignore
 
+  # Gating when frontend/ changed: the same `npm run build` the tester's green
+  # run uses (decision-009). Runs on the runner with the image's Node major.
+  frontend-build:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    needs: [change-type-check]
+    if: needs.change-type-check.outputs.touches-frontend == 'true'
+    defaults:
+      run:
+        # Explicit bash enables pipefail, so a failed build isn't hidden by tee.
+        shell: bash
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install and build
+        timeout-minutes: 10
+        run: |
+          mkdir -p ../ci-artifacts
+          npm ci
+          npm run build 2>&1 | tee ../ci-artifacts/frontend-build.log
+
+      - name: Upload frontend build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: ci-artifacts/frontend-build.log
+          retention-days: 90
+          if-no-files-found: ignore
+
   advisory-review:
     name: Advisory Code Review
     runs-on: ubuntu-latest
@@ -237,7 +286,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Load course container from cache
+      - name: Load ChessMind image from cache
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -246,6 +295,7 @@ jobs:
           cache-from: type=gha
 
       - name: Run advisory agentic review
+        timeout-minutes: 15
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
@@ -273,7 +323,7 @@ jobs:
   audit-trail:
     name: Audit Trail
     runs-on: ubuntu-latest
-    needs: [change-type-check, build-image, policy-gate, governed-file-gate, chessmind-tests, advisory-review]
+    needs: [change-type-check, build-image, policy-gate, governed-file-gate, chessmind-tests, frontend-build, advisory-review]
     if: always()
     steps:
       - uses: actions/checkout@v4
@@ -297,10 +347,12 @@ jobs:
             --changed-files "${{ needs.change-type-check.outputs.changed-files }}" \
             --touches-policy "${{ needs.change-type-check.outputs.touches-policy }}" \
             --requires-governed-check "${{ needs.change-type-check.outputs.requires-governed-check }}" \
+            --touches-frontend "${{ needs.change-type-check.outputs.touches-frontend }}" \
             --build-result "${{ needs.build-image.result }}" \
             --policy-result "${{ needs.policy-gate.result }}" \
             --governed-result "${{ needs.governed-file-gate.result }}" \
             --chessmind-result "${{ needs.chessmind-tests.result }}" \
+            --frontend-result "${{ needs.frontend-build.result }}" \
             --review-result "${{ needs.advisory-review.result }}" \
             --artifacts ci-artifacts
 

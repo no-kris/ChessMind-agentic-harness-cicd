@@ -33,10 +33,12 @@ def main() -> int:
     parser.add_argument("--changed-files", default="")
     parser.add_argument("--touches-policy", default="false")
     parser.add_argument("--requires-governed-check", default="false")
+    parser.add_argument("--touches-frontend", default="false")
     parser.add_argument("--build-result", default="unknown")
     parser.add_argument("--policy-result", default="unknown")
     parser.add_argument("--governed-result", default="unknown")
     parser.add_argument("--chessmind-result", default="unknown")
+    parser.add_argument("--frontend-result", default="unknown")
     parser.add_argument("--review-result", default="unknown")
     parser.add_argument("--artifacts", default="ci-artifacts")
     args = parser.parse_args()
@@ -48,6 +50,7 @@ def main() -> int:
     chessmind_report = load_json(artifact_dir / "chessmind-harness-report.json", {})
     review_audit = load_json(artifact_dir / "review-audit.json", {})
     review_output = load_text(artifact_dir / "review-output.md", "")
+    frontend_log = load_text(artifact_dir / "frontend-build.log", "")
 
     trail = {
         "metadata": {
@@ -60,12 +63,14 @@ def main() -> int:
             "changed_files": args.changed_files.split(),
             "touches_policy": args.touches_policy == "true",
             "requires_governed_check": args.requires_governed_check == "true",
+            "touches_frontend": args.touches_frontend == "true",
         },
         "results": {
             "build_image": args.build_result,
             "policy_gate": args.policy_result,
             "governed_file_gate": args.governed_result,
             "chessmind_tests": args.chessmind_result,
+            "frontend_build": args.frontend_result,
             "advisory_review": args.review_result,
         },
         "reports_present": {
@@ -74,6 +79,7 @@ def main() -> int:
             "chessmind_harness_report": bool(chessmind_report),
             "review_audit": bool(review_audit),
             "review_output": bool(review_output),
+            "frontend_build_log": bool(frontend_log),
         },
         "policy_report_summary": {
             "exitcode": policy_report.get("exitcode"),
