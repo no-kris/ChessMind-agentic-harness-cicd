@@ -8,7 +8,8 @@ name: CI
 #   - chessmind-tests:    deterministic eval harness + backend pytest suite
 #   - frontend-build:     `npm run build`, as the tester's green run requires
 #                         when frontend files changed (decision-009)
-#   - advisory-review:    model-backed review of PR changes (never gating)
+#   - advisory-review:    model-backed review of PR changes via OpenRouter
+#                         (never gating)
 #   - audit-trail:        one JSON record of every job's result (always runs)
 
 on:
@@ -297,14 +298,17 @@ jobs:
       - name: Run advisory agentic review
         timeout-minutes: 15
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # Optional repository variable; empty means the script's default model.
+          OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
         run: |
           mkdir -p ci-out ci-artifacts
           docker run --rm \
             -v "$GITHUB_WORKSPACE":/workspace:ro \
             -v "$GITHUB_WORKSPACE/ci-out":/out \
             -w /workspace \
-            -e ANTHROPIC_API_KEY \
+            -e OPENROUTER_API_KEY \
+            -e OPENROUTER_MODEL \
             -e CHANGED_FILES="${{ needs.change-type-check.outputs.changed-files }}" \
             ${{ env.IMAGE }} \
             python scripts/run-reviewer.py

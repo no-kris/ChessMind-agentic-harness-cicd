@@ -48,12 +48,12 @@ How `.github/workflows/ci.yml` checks the ChessMind TDD harness. CI runs on ever
 
 ## Step: Advisory code review (`advisory-review`)
 
-- Does: `scripts/run-reviewer.py` sends the changed files to the model for an advisory review.
+- Does: `scripts/run-reviewer.py` sends the changed files to a model through OpenRouter for an advisory review. The model is the repository variable `OPENROUTER_MODEL`, or `anthropic/claude-sonnet-5.5` if it is unset.
 - Input: changed files from the classifier.
 - Produces: `review-output.md` and `review-audit.json`.
 - Classification: advisory (`continue-on-error`), pull requests only; never a required check.
 - Time limit: 15 minutes.
-- Credentials: `ANTHROPIC_API_KEY`, passed to this step only.
+- Credentials: the `OPENROUTER_API_KEY` repository secret, passed to this step only. Without it the step records that no review ran and still succeeds.
 
 ## Step: Audit trail (`audit-trail`)
 

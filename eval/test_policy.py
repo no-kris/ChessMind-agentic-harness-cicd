@@ -302,11 +302,15 @@ def test_workflow_exists_at_repo_root():
     assert (ROOT / ".github" / "workflows" / "ci.yml").exists(), "Workflow must live at .github/workflows/ci.yml"
 
 
-def test_workflow_does_not_hardcode_anthropic_key():
+def test_workflow_does_not_hardcode_api_keys():
     workflow = read(ROOT / ".github" / "workflows" / "ci.yml")
-    for pattern in (r"sk-ant-[A-Za-z0-9_\-]+", r"ANTHROPIC_API_KEY\s*=\s*sk-"):
+    for pattern in (
+        r"sk-ant-[A-Za-z0-9_\-]+",
+        r"sk-or-[A-Za-z0-9_\-]+",
+        r"(ANTHROPIC|OPENROUTER)_API_KEY\s*[:=]\s*['\"]?sk-",
+    ):
         assert not re.search(pattern, workflow), (
-            "Do not hardcode Anthropic keys in the workflow. Use ${{ secrets.ANTHROPIC_API_KEY }}."
+            "Do not hardcode API keys in the workflow. Use ${{ secrets.OPENROUTER_API_KEY }}."
         )
 
 

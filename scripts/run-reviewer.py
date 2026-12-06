@@ -4,7 +4,8 @@ Run an advisory agentic code review on changed files.
 
 This script:
 - Reads CHANGED_FILES from the environment.
-- Reads ANTHROPIC_API_KEY from the environment.
+- Reads OPENROUTER_API_KEY (and optional OPENROUTER_MODEL) from the environment
+  and calls OpenRouter's chat completions API.
 - Reviews only text-like changed files.
 - Writes /out/review-output.md.
 - Writes /out/review-audit.json.
@@ -110,19 +111,26 @@ def collect_file_context(paths: list[str]) -> tuple[str, list[dict]]:
     return "\n".join(chunks), audit_files
 
 
-def call_anthropic(prompt: str) -> str:
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
+
+
+def review_model() -> str:
+    # An unset GitHub variable arrives as an empty string, so treat empty as unset.
+    return os.environ.get("OPENROUTER_MODEL", "").strip() or DEFAULT_MODEL
+
+
+def call_openrouter(prompt: str) -> str:
+    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         return (
             "## Advisory Code Review\n\n"
-            "No review was performed because `ANTHROPIC_API_KEY` was not available. "
+            "No review was performed because `OPENROUTER_API_KEY` was not available. "
             "Confirm that the repository secret is configured and injected only into this step.\n"
         )
 
-    model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
-
     payload = {
-        "model": model,
+        "model": review_model(),
         "max_tokens": 1200,
         "messages": [
             {
@@ -133,12 +141,11 @@ def call_anthropic(prompt: str) -> str:
     }
 
     request = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
+        OPENROUTER_URL,
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "content-type": "application/json",
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
+            "authorization": f"Bearer {api_key}",
         },
         method="POST",
     )
@@ -148,13 +155,13 @@ def call_anthropic(prompt: str) -> str:
             data = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        return f"## Advisory Code Review\n\nAnthropic API request failed: HTTP {exc.code}\n\n```text\n{detail[:2000]}\n```"
+        return f"## Advisory Code Review\n\nOpenRouter API request failed: HTTP {exc.code}\n\n```text\n{detail[:2000]}\n```"
     except Exception as exc:
-        return f"## Advisory Code Review\n\nAnthropic API request failed: `{exc}`"
+        return f"## Advisory Code Review\n\nOpenRouter API request failed: `{exc}`"
 
-    blocks = data.get("content", [])
-    text_parts = [b.get("text", "") for b in blocks if b.get("type") == "text"]
-    return "\n".join(text_parts).strip() or "No review text was returned."
+    choices = data.get("choices") or []
+    text = ((choices[0].get("message") or {}).get("content") or "") if choices else ""
+    return text.strip() or "No review text was returned."
 
 
 def main() -> int:
@@ -203,7 +210,7 @@ def main() -> int:
             """
         ).strip()
 
-        review = call_anthropic(prompt)
+        review = call_openrouter(prompt)
 
     (OUT_DIR / "review-output.md").write_text(review + "\n", encoding="utf-8")
 
@@ -212,7 +219,9 @@ def main() -> int:
         "mode": "advisory",
         "changed_files": changed_files,
         "files": audit_files,
-        "anthropic_key_present": bool(os.environ.get("ANTHROPIC_API_KEY", "").strip()),
+        "provider": "openrouter",
+        "model": review_model(),
+        "openrouter_key_present": bool(os.environ.get("OPENROUTER_API_KEY", "").strip()),
         "output": "/out/review-output.md",
         "exit_behavior": "always_zero_advisory",
     }
