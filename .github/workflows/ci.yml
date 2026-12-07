@@ -4,11 +4,13 @@ name: CI
 # G2 green intact, G3 review) run inside orchestrated agent runs; CI checks the
 # things those runs depend on and a human reviews before merge (H2):
 #   - change-type-check:  classifier; decides which expensive checks run
+#   - pipeline-integrity: this file still has its gates, classifier and an
+#                         always-running audit trail (every run)
 #   - policy-gate:        docs/governance-policy.md matches the enforced grants
 #                         (every run)
 #   - governed-file-gate: governance artifacts exist (when agent behavior
 #                         could change)
-#   - chessmind-tests:    deterministic eval harness + backend pytest suite
+#   - eval-gate:          deterministic eval harness + backend pytest suite
 #                         (when agent behavior or backend/ could change)
 #   - frontend-build:     `npm run build`, as the tester's green run requires
 #                         when frontend files changed (decision-009)
@@ -90,6 +92,36 @@ jobs:
           flag touches-policy '^(docs/governance-policy\.md$|mcp/(roles\.allowlist\.json|write_scopes\.json|(storage|retrieval)/allow-list\.json|mcp_authz\.py|tools_server\.py)$|\.mcp\.json$|\.claude/settings(\.local)?\.json$|\.claude/hooks/|settings\.json$|scripts/run-agent\.(sh|ps1)$|docker-compose\.yml$|tinyproxy\.conf$|filter$|\.skills/)'
           flag touches-backend '^backend/'
           flag touches-frontend '^frontend/'
+
+  # Gating: inspects this workflow file and fails if the pipeline has been
+  # quietly weakened (a gate made continue-on-error, audit-trail no longer
+  # always running or missing a gate, the classifier removed). Needs no image,
+  # so it runs straight away; its report goes to the audit trail.
+  pipeline-integrity:
+    name: Pipeline Integrity Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the workflow has not been weakened
+        timeout-minutes: 5
+        run: |
+          pip install --quiet "pyyaml==6.*"
+          python scripts/check-pipeline-integrity.py \
+            --report ci-artifacts/pipeline-integrity-report.json
+
+      - name: Upload pipeline integrity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-integrity-report
+          path: ci-artifacts/pipeline-integrity-report.json
+          retention-days: 90
+          if-no-files-found: ignore
 
   # Builds the image once and stores its layers in the GitHub Actions cache.
   # The container jobs below restore the image from that cache instead of
@@ -217,7 +249,7 @@ jobs:
   # transcripts, the storage/retrieval allow-list guards, and the witness
   # routing checks from decision-013) and the backend test suite. Skipped when
   # the change touches neither agent behavior nor the backend.
-  chessmind-tests:
+  eval-gate:
     name: ChessMind Test Suite
     runs-on: ubuntu-latest
     needs: [change-type-check, build-image, policy-gate]
@@ -368,7 +400,7 @@ jobs:
   audit-trail:
     name: Audit Trail
     runs-on: ubuntu-latest
-    needs: [change-type-check, build-image, policy-gate, governed-file-gate, chessmind-tests, frontend-build, advisory-review]
+    needs: [change-type-check, pipeline-integrity, build-image, policy-gate, governed-file-gate, eval-gate, frontend-build, advisory-review]
     if: always()
     steps:
       - uses: actions/checkout@v4
@@ -391,12 +423,14 @@ jobs:
             --pr "${{ github.event.pull_request.number || 0 }}" \
             --changed-files "${{ needs.change-type-check.outputs.changed-files }}" \
             --touches-policy "${{ needs.change-type-check.outputs.touches-policy }}" \
-            --affects-agent-behavior "${{ needs.change-type-check.outputs.affects-agent-behavior }}"             --touches-backend "${{ needs.change-type-check.outputs.touches-backend }}" \
+            --affects-agent-behavior "${{ needs.change-type-check.outputs.affects-agent-behavior }}" \
+            --touches-backend "${{ needs.change-type-check.outputs.touches-backend }}" \
             --touches-frontend "${{ needs.change-type-check.outputs.touches-frontend }}" \
+            --integrity-result "${{ needs.pipeline-integrity.result }}" \
             --build-result "${{ needs.build-image.result }}" \
             --policy-result "${{ needs.policy-gate.result }}" \
             --governed-result "${{ needs.governed-file-gate.result }}" \
-            --chessmind-result "${{ needs.chessmind-tests.result }}" \
+            --chessmind-result "${{ needs.eval-gate.result }}" \
             --frontend-result "${{ needs.frontend-build.result }}" \
             --review-result "${{ needs.advisory-review.result }}" \
             --artifacts ci-artifacts

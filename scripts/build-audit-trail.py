@@ -35,6 +35,7 @@ def main() -> int:
     parser.add_argument("--affects-agent-behavior", default="false")
     parser.add_argument("--touches-backend", default="false")
     parser.add_argument("--touches-frontend", default="false")
+    parser.add_argument("--integrity-result", default="unknown")
     parser.add_argument("--build-result", default="unknown")
     parser.add_argument("--policy-result", default="unknown")
     parser.add_argument("--governed-result", default="unknown")
@@ -46,6 +47,7 @@ def main() -> int:
 
     artifact_dir = Path(args.artifacts)
 
+    integrity_report = load_json(artifact_dir / "pipeline-integrity-report.json", {})
     policy_report = load_json(artifact_dir / "policy-report.json", {})
     governed_report = load_json(artifact_dir / "governed-file-report.json", {})
     chessmind_report = load_json(artifact_dir / "chessmind-harness-report.json", {})
@@ -68,6 +70,7 @@ def main() -> int:
             "touches_frontend": args.touches_frontend == "true",
         },
         "results": {
+            "pipeline_integrity": args.integrity_result,
             "build_image": args.build_result,
             "policy_gate": args.policy_result,
             "governed_file_gate": args.governed_result,
@@ -76,12 +79,18 @@ def main() -> int:
             "advisory_review": args.review_result,
         },
         "reports_present": {
+            "pipeline_integrity_report": bool(integrity_report),
             "policy_report": bool(policy_report),
             "governed_file_report": bool(governed_report),
             "chessmind_harness_report": bool(chessmind_report),
             "review_audit": bool(review_audit),
             "review_output": bool(review_output),
             "frontend_build_log": bool(frontend_log),
+        },
+        "pipeline_integrity_summary": {
+            "exitcode": integrity_report.get("exitcode"),
+            "tests": len(integrity_report.get("tests", [])),
+            "failed": [t["nodeid"] for t in integrity_report.get("tests", []) if t.get("outcome") == "failed"],
         },
         "policy_report_summary": {
             "exitcode": policy_report.get("exitcode"),

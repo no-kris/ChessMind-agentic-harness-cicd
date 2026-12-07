@@ -10,6 +10,17 @@ How `.github/workflows/ci.yml` checks the ChessMind TDD harness. CI runs on ever
 - Classification: always runs.
 - Credentials: none.
 
+## Step: Pipeline integrity check (`pipeline-integrity`)
+
+- Does: `scripts/check-pipeline-integrity.py` fails if the workflow is weakened: a gate (policy-gate, eval-gate, pipeline-integrity) or one of its steps set to continue-on-error, the audit trail no longer always running or missing a gate in its needs list, or the classifier removed.
+- Input: `.github/workflows/ci.yml`.
+- Produces: `pipeline-integrity-report.json`, in the same pytest JSON shape as the policy report: exit code, a summary (passed, failed, total), and one entry per check with its outcome and, on failure, the reason.
+- Audit trail: listed in the audit-trail job's needs, so its result, whether its report arrived, and a summary of it appear in the audit record like the other reports.
+- Classification: gating and permanent, every run. Like the policy gate, it protects an invariant the team agreed must always hold, so it is never a candidate for demotion to advisory.
+- Time limit: 5 minutes.
+- Credentials: none.
+- Verified: Ran the check on the real workflow (passes, 6 checks, exit 0), then on five deliberately weakened copies of it. Each failed with exit 1 and a message naming the problem: the policy gate set to continue-on-error; one step of the eval gate set to continue-on-error; the audit trail changed from always running to running only on success; pipeline-integrity removed from the audit trail's needs list; the classifier renamed. Run locally, not yet as a failed run on GitHub.
+
 ## Step: Policy test suite (`policy-gate`)
 
 - Does: `eval/test_policy.py` confirms each `## Role:` section of `docs/governance-policy.md` agrees with agent frontmatter, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`, the storage and retrieval allow-lists, the skill scope (`Skill` tool) and the per-role containers in `scripts/run-agent.*`; also that no Anthropic key is hardcoded here and this step is not `continue-on-error`.
@@ -28,7 +39,7 @@ How `.github/workflows/ci.yml` checks the ChessMind TDD harness. CI runs on ever
 - Time limit: 5 minutes.
 - Credentials: none.
 
-## Step: ChessMind test suite (`chessmind-tests`)
+## Step: ChessMind test suite (`eval-gate`)
 
 - Does: Runs the deterministic eval harness (`eval/chessmind/test_artifact_checks.py`, `test_gate_and_rubric_integration.py`, `test_mcp_allowlists.py`: write-scope coverage of gate artifacts, the 18-check suite on committed transcripts, allow-list guards, witness routing) and the backend pytest suite.
 - Input: whole repository, mounted read-only.
