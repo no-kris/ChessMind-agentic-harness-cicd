@@ -3,13 +3,17 @@ name: CI
 # CI for the ChessMind TDD harness. The pipeline's own gates (G1 red proof,
 # G2 green intact, G3 review) run inside orchestrated agent runs; CI checks the
 # things those runs depend on and a human reviews before merge (H2):
+#   - change-type-check:  classifier; decides which expensive checks run
 #   - policy-gate:        docs/governance-policy.md matches the enforced grants
-#   - governed-file-gate: governance artifacts exist (when governed paths change)
+#                         (every run)
+#   - governed-file-gate: governance artifacts exist (when agent behavior
+#                         could change)
 #   - chessmind-tests:    deterministic eval harness + backend pytest suite
+#                         (when agent behavior or backend/ could change)
 #   - frontend-build:     `npm run build`, as the tester's green run requires
 #                         when frontend files changed (decision-009)
 #   - advisory-review:    model-backed review of PR changes via OpenRouter
-#                         (never gating)
+#                         (never gating; skipped for docs-only changes)
 #   - audit-trail:        one JSON record of every job's result (always runs)
 
 on:
@@ -23,21 +27,26 @@ env:
   IMAGE: chessmind-harness
 
 jobs:
+  # Classifier: runs first. Lists the changed files, decides whether any of
+  # them could change how agents behave, and sets outputs that later jobs use
+  # to skip expensive checks the change cannot affect. The policy gate and the
+  # audit trail run regardless.
   change-type-check:
-    name: Change Classifier
+    name: Classifier
     runs-on: ubuntu-latest
     outputs:
-      changed-files: ${{ steps.classify.outputs.changed-files }}
-      requires-governed-check: ${{ steps.classify.outputs.requires-governed-check }}
+      changed-files: ${{ steps.changed.outputs.files }}
+      affects-agent-behavior: ${{ steps.classify.outputs.affects-agent-behavior }}
       touches-policy: ${{ steps.classify.outputs.touches-policy }}
+      touches-backend: ${{ steps.classify.outputs.touches-backend }}
       touches-frontend: ${{ steps.classify.outputs.touches-frontend }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Classify changed files
-        id: classify
+      - name: Determine changed files
+        id: changed
         shell: bash
         run: |
           # Diff the whole PR or push. A new branch, force-push or manual run
@@ -47,17 +56,39 @@ jobs:
             push)         BASE="${{ github.event.before }}" ;;
           esac
           git cat-file -e "${BASE:-none}^{commit}" 2>/dev/null || BASE=HEAD~1
-          CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" 2>/dev/null)
-          echo "changed-files=${CHANGED//$'\n'/ }" >> "$GITHUB_OUTPUT"
+          if CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" 2>/dev/null); then
+            echo "known=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Classifier::Could not diff against $BASE; running every check."
+            echo "known=false" >> "$GITHUB_OUTPUT"
+          fi
+          printf '%s\n' "$CHANGED" > "$RUNNER_TEMP/changed-files.txt"
+          echo "files=${CHANGED//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
-          # flag <output> <pattern>: true if any changed file matches.
-          flag() { echo "$1=$(grep -qE "$2" <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"; }
+      - name: Decide which checks are needed
+        id: classify
+        shell: bash
+        env:
+          DIFF_KNOWN: ${{ steps.changed.outputs.known }}
+        run: |
+          # flag <output> <pattern>: true if any changed file matches. Fails
+          # safe: if the diff is unknown, every flag is true.
+          flag() {
+            if [ "$DIFF_KNOWN" != true ] || grep -qE "$2" "$RUNNER_TEMP/changed-files.txt"; then v=true; else v=false; fi
+            echo "$1=$v" >> "$GITHUB_OUTPUT"
+            echo "- $1: $v" >> "$GITHUB_STEP_SUMMARY"
+          }
+          echo "### Classifier" >> "$GITHUB_STEP_SUMMARY"
 
-          # Anything that changes how agents behave or are evaluated.
-          flag requires-governed-check '^(\.github/workflows/|\.skills/|\.claude/|\.mcp\.json$|mcp/|eval/|\.memory/SCOPE\.md$|\.memory/knowledge/|docs/(governance-policy|ci-step-design|routing-and-tool-grant-map|orchestration-diagram)\.md$|docs/rubrics/|scripts/run-agent\.(sh|ps1)$|settings\.json$|Dockerfile$|docker-compose\.yml$|tinyproxy\.conf$|filter$)'
+          # Could change how agents behave or are evaluated: agent definitions,
+          # Claude settings and hooks, skills, MCP servers and config, memory,
+          # CLAUDE.md, evals and transcripts, contract docs and rubrics, CI and
+          # its scripts, the image, compose file and egress filter.
+          flag affects-agent-behavior '^(\.github/workflows/|\.claude/|\.skills/|skills/|\.mcp\.json$|mcp/|\.memory/|CLAUDE\.md$|settings\.json$|eval/|\.eval-artifacts/|schemas/|scripts/|docs/(governance-policy|ci-step-design|routing-and-tool-grant-map|orchestration-diagram)\.md$|docs/rubrics/|Dockerfile$|docker-entrypoint\.sh$|requirements\.txt$|docker-compose\.yml$|tinyproxy\.conf$|filter$)'
           # Access control: policy, allow-lists, write scopes and their enforcement,
           # MCP/Claude settings and hooks, per-role containers, network controls.
           flag touches-policy '^(docs/governance-policy\.md$|mcp/(roles\.allowlist\.json|write_scopes\.json|(storage|retrieval)/allow-list\.json|mcp_authz\.py|tools_server\.py)$|\.mcp\.json$|\.claude/settings(\.local)?\.json$|\.claude/hooks/|settings\.json$|scripts/run-agent\.(sh|ps1)$|docker-compose\.yml$|tinyproxy\.conf$|filter$|\.skills/)'
+          flag touches-backend '^backend/'
           flag touches-frontend '^frontend/'
 
   # Builds the image once and stores its layers in the GitHub Actions cache.
@@ -141,16 +172,16 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Free disk space
-        if: needs.change-type-check.outputs.requires-governed-check == 'true'
+        if: needs.change-type-check.outputs.affects-agent-behavior == 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force
 
       - uses: docker/setup-buildx-action@v3
-        if: needs.change-type-check.outputs.requires-governed-check == 'true'
+        if: needs.change-type-check.outputs.affects-agent-behavior == 'true'
 
       - name: Load ChessMind image from cache
-        if: needs.change-type-check.outputs.requires-governed-check == 'true'
+        if: needs.change-type-check.outputs.affects-agent-behavior == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -159,7 +190,7 @@ jobs:
           cache-from: type=gha
 
       - name: Run governed-file checks
-        if: needs.change-type-check.outputs.requires-governed-check == 'true'
+        if: needs.change-type-check.outputs.affects-agent-behavior == 'true'
         timeout-minutes: 5
         run: |
           mkdir -p ci-artifacts
@@ -184,11 +215,15 @@ jobs:
   # Gating: the deterministic eval harness (artifact_scope_coverage on
   # mcp/write_scopes.json, the gate and rubric integration suite on committed
   # transcripts, the storage/retrieval allow-list guards, and the witness
-  # routing checks from decision-013) and the backend test suite.
+  # routing checks from decision-013) and the backend test suite. Skipped when
+  # the change touches neither agent behavior nor the backend.
   chessmind-tests:
     name: ChessMind Test Suite
     runs-on: ubuntu-latest
-    needs: [change-type-check, build-image]
+    needs: [change-type-check, build-image, policy-gate]
+    if: >-
+      needs.change-type-check.outputs.affects-agent-behavior == 'true' ||
+      needs.change-type-check.outputs.touches-backend == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -239,7 +274,7 @@ jobs:
   frontend-build:
     name: Frontend Build
     runs-on: ubuntu-latest
-    needs: [change-type-check]
+    needs: [change-type-check, policy-gate]
     if: needs.change-type-check.outputs.touches-frontend == 'true'
     defaults:
       run:
@@ -275,7 +310,13 @@ jobs:
     name: Advisory Code Review
     runs-on: ubuntu-latest
     needs: [change-type-check, build-image, policy-gate]
-    if: github.event_name == 'pull_request'
+    # Pull requests that change agent behavior or application code; a model
+    # call is not spent on docs-only changes.
+    if: >-
+      github.event_name == 'pull_request' && (
+        needs.change-type-check.outputs.affects-agent-behavior == 'true' ||
+        needs.change-type-check.outputs.touches-backend == 'true' ||
+        needs.change-type-check.outputs.touches-frontend == 'true')
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -350,7 +391,7 @@ jobs:
             --pr "${{ github.event.pull_request.number || 0 }}" \
             --changed-files "${{ needs.change-type-check.outputs.changed-files }}" \
             --touches-policy "${{ needs.change-type-check.outputs.touches-policy }}" \
-            --requires-governed-check "${{ needs.change-type-check.outputs.requires-governed-check }}" \
+            --affects-agent-behavior "${{ needs.change-type-check.outputs.affects-agent-behavior }}"             --touches-backend "${{ needs.change-type-check.outputs.touches-backend }}" \
             --touches-frontend "${{ needs.change-type-check.outputs.touches-frontend }}" \
             --build-result "${{ needs.build-image.result }}" \
             --policy-result "${{ needs.policy-gate.result }}" \

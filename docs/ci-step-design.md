@@ -2,11 +2,11 @@
 
 How `.github/workflows/ci.yml` checks the ChessMind TDD harness. CI runs on every push to `main`, every pull request and on manual dispatch. The pipeline's own gates (G1 red proof, G2 green intact, G3 review) run inside orchestrated agent runs; CI checks what those runs depend on, and a human decides the merge (H2). Container jobs reuse one `chessmind-harness` image, built once per run and restored from the Actions cache.
 
-## Step: Change classifier
+## Step: Classifier (`change-type-check`)
 
-- Does: Lists the changed files (the whole push or PR, not just the last commit) and sets three flags: `requires-governed-check` (agent definitions and settings, MCP servers and config, evals, CI itself, knowledge standards, contract docs and rubrics, run-agent launchers, image, compose file, egress filter), `touches-policy` (the policy, every allow-list and write scope, the code that enforces them, which MCP servers load, Claude settings and hooks, run-agent containers, network controls), and `touches-frontend` (`frontend/`).
+- Does: Runs first. Lists the changed files (the whole push or PR, not just the last commit), decides whether any could change agent behavior, and sets four flags: `affects-agent-behavior` (agent definitions, Claude settings and hooks, skills, MCP servers and config, memory, `CLAUDE.md`, evals and committed transcripts, contract docs and rubrics, CI and its scripts, image, compose file, egress filter), `touches-policy` (the policy, every allow-list and write scope, the code that enforces them, which MCP servers load, Claude settings and hooks, run-agent containers, network controls), `touches-backend` (`backend/`) and `touches-frontend` (`frontend/`). If the diff cannot be computed, every flag is true so no check is skipped by mistake. The flags are written to the job summary.
 - Input: git history.
-- Produces: job outputs used by the steps below and the audit trail.
+- Produces: job outputs used by the steps below and the audit trail. The policy gate and audit trail always run; the governed file check, ChessMind tests, frontend build and advisory review use the flags to skip work the change cannot affect.
 - Classification: always runs.
 - Credentials: none.
 
@@ -24,7 +24,7 @@ How `.github/workflows/ci.yml` checks the ChessMind TDD harness. CI runs on ever
 - Does: `eval/test_governed_files.py` confirms the governance docs and the reviewer and audit-trail scripts exist.
 - Input: whole repository, mounted read-only.
 - Produces: `governed-file-report.json`.
-- Classification: gating, runs its test only when `requires-governed-check` is true.
+- Classification: gating, runs its test only when `affects-agent-behavior` is true.
 - Time limit: 5 minutes.
 - Credentials: none.
 
@@ -33,7 +33,7 @@ How `.github/workflows/ci.yml` checks the ChessMind TDD harness. CI runs on ever
 - Does: Runs the deterministic eval harness (`eval/chessmind/test_artifact_checks.py`, `test_gate_and_rubric_integration.py`, `test_mcp_allowlists.py`: write-scope coverage of gate artifacts, the 18-check suite on committed transcripts, allow-list guards, witness routing) and the backend pytest suite.
 - Input: whole repository, mounted read-only.
 - Produces: `chessmind-harness-report.json`, `chessmind-backend-junit.xml`.
-- Classification: gating, every run.
+- Classification: gating, runs when `affects-agent-behavior` or `touches-backend` is true.
 - Time limit: 15 minutes.
 - Credentials: none. The model-backed rubric judge is not run in CI.
 
@@ -51,7 +51,7 @@ How `.github/workflows/ci.yml` checks the ChessMind TDD harness. CI runs on ever
 - Does: `scripts/run-reviewer.py` sends the changed files to a model through OpenRouter for an advisory review. The model is the repository variable `OPENROUTER_MODEL`, or `anthropic/claude-sonnet-5.5` if it is unset.
 - Input: changed files from the classifier.
 - Produces: `review-output.md` and `review-audit.json`.
-- Classification: advisory (`continue-on-error`), pull requests only; never a required check.
+- Classification: advisory (`continue-on-error`), pull requests that change agent behavior, `backend/` or `frontend/` only; never a required check.
 - Time limit: 15 minutes.
 - Credentials: the `OPENROUTER_API_KEY` repository secret, passed to this step only. Without it the step records that no review ran and still succeeds.
 

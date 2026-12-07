@@ -32,7 +32,8 @@ def main() -> int:
     parser.add_argument("--pr", required=True)
     parser.add_argument("--changed-files", default="")
     parser.add_argument("--touches-policy", default="false")
-    parser.add_argument("--requires-governed-check", default="false")
+    parser.add_argument("--affects-agent-behavior", default="false")
+    parser.add_argument("--touches-backend", default="false")
     parser.add_argument("--touches-frontend", default="false")
     parser.add_argument("--build-result", default="unknown")
     parser.add_argument("--policy-result", default="unknown")
@@ -62,7 +63,8 @@ def main() -> int:
         "change_classification": {
             "changed_files": args.changed_files.split(),
             "touches_policy": args.touches_policy == "true",
-            "requires_governed_check": args.requires_governed_check == "true",
+            "affects_agent_behavior": args.affects_agent_behavior == "true",
+            "touches_backend": args.touches_backend == "true",
             "touches_frontend": args.touches_frontend == "true",
         },
         "results": {
