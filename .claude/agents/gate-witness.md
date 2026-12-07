@@ -12,6 +12,7 @@ tools:
   - mcp__coursetools_witness__file_write
   - mcp__coursetools_witness__git_status
   - mcp__coursetools_witness__file_sha256
+  - mcp__coursetools_witness__shell
 disallowedTools:
   - mcp__coursetools_witness__codebase_search
   - mcp__coursetools_witness__test_runner
