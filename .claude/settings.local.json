@@ -1,0 +1,12 @@
+{
+  "enabledMcpjsonServers": [
+    "coursetools_orchestrator",
+    "coursetools_planner",
+    "coursetools_tester",
+    "coursetools_implementer",
+    "coursetools_reviewer",
+    "coursetools_witness",
+    "storage",
+    "retrieval"
+  ]
+}

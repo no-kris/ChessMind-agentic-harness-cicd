@@ -222,3 +222,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- ChessMind project rules (merged from the ChessMind repo) ---
+node_modules/
+.venv/
+*.pyc
+.env.local
+.ruff_cache
+.pytest_cache
+.memory/storage.db*
+.memory/storage-audit.log
+.memory/retrieval-audit.log
+.memory/tools-audit.log
+.memory/policy-audit.log

@@ -1,0 +1,102 @@
+{
+  "mcpServers": {
+    "coursetools_orchestrator": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--with",
+        "mcp>=1.2,<2",
+        "python",
+        "mcp/tools_server.py"
+      ],
+      "env": {
+        "COURSETOOLS_ROLE": "orchestrator"
+      }
+    },
+    "coursetools_planner": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--with",
+        "mcp>=1.2,<2",
+        "python",
+        "mcp/tools_server.py"
+      ],
+      "env": {
+        "COURSETOOLS_ROLE": "planner"
+      }
+    },
+    "coursetools_tester": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--with",
+        "mcp>=1.2,<2",
+        "python",
+        "mcp/tools_server.py"
+      ],
+      "env": {
+        "COURSETOOLS_ROLE": "tester"
+      }
+    },
+    "coursetools_implementer": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--with",
+        "mcp>=1.2,<2",
+        "python",
+        "mcp/tools_server.py"
+      ],
+      "env": {
+        "COURSETOOLS_ROLE": "implementer"
+      }
+    },
+    "coursetools_reviewer": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--with",
+        "mcp>=1.2,<2",
+        "python",
+        "mcp/tools_server.py"
+      ],
+      "env": {
+        "COURSETOOLS_ROLE": "reviewer"
+      }
+    },
+    "coursetools_witness": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--with",
+        "mcp>=1.2,<2",
+        "python",
+        "mcp/tools_server.py"
+      ],
+      "env": {
+        "COURSETOOLS_ROLE": "witness"
+      }
+    },
+    "storage": {
+      "type": "http",
+      "url": "http://127.0.0.1:8001/mcp"
+    },
+    "retrieval": {
+      "type": "http",
+      "url": "http://127.0.0.1:8002/mcp"
+    }
+  }
+}

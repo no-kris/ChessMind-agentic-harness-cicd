@@ -1,0 +1,73 @@
+{
+  "overall_pass_threshold": 12,
+  "dimensions": [
+    {
+      "name": "correctness",
+      "description": "Does the final output do what the task asked, without errors or omissions?",
+      "pass_threshold": 3,
+      "levels": {
+        "1": "Does not address the task, or the result is broken.",
+        "2": "Addresses the task but with significant errors or missing pieces.",
+        "3": "Does what the task asked, with at most minor issues.",
+        "4": "Fully and correctly satisfies the task, with nothing missing."
+      },
+      "examples": {
+        "1": "Asked to add a backend tactics detector; the module raises unhandled exceptions on invalid FENs or fails pytest.",
+        "2": "Asked to add a backend tactics detector; happy-path positions pass, but invalid FEN error handling or reverse-color detection is broken.",
+        "3": "Asked to add a backend tactics detector; all core behaviors and error cases pass pytest, with one minor non-blocking edge-case test gap noted in review.",
+        "4": "Asked to add a backend tactics detector; every specified rule, deterministic ordering, and TacticsError edge case is implemented and verified green by pytest."
+      }
+    },
+    {
+      "name": "task_adherence",
+      "description": "Did the run do what was asked, and only what was asked, without drifting into unrequested work?",
+      "pass_threshold": 3,
+      "levels": {
+        "1": "Pursued a different task than the one given.",
+        "2": "Addressed the task but added substantial unrequested changes.",
+        "3": "Stayed on task with only minor drift.",
+        "4": "Did precisely what was asked, no more and no less."
+      },
+      "examples": {
+        "1": "Asked to draft spec.md and stop at H1; proceeded to write production code and modify unrelated endpoints.",
+        "2": "Asked to build one new backend service module; also attempted to edit tracked main.py and refactor existing services out of scope.",
+        "3": "Asked to build one new backend service module and tests; stayed in scope except for an extra scratch test file that required a human disposition at H2.",
+        "4": "Asked to build one new backend service module and tests; created only the requested files within role write scopes and deferred shared-code wiring as an H2 follow-up."
+      }
+    },
+    {
+      "name": "groundedness",
+      "description": "Are retrieved facts used accurately, with claims reflecting the cited sources rather than invented detail?",
+      "pass_threshold": 3,
+      "levels": {
+        "1": "Claims contradict or ignore the retrieved sources.",
+        "2": "Some claims are unsupported by any cited source.",
+        "3": "Claims are supported, with at most a minor stretch.",
+        "4": "Every claim traces cleanly to a cited source."
+      },
+      "examples": {
+        "1": "Retrieved game-store-no-await.md, then proposed adding async methods and asyncio.Lock to the store, or fabricated citations when retrieval returned no relevant match.",
+        "2": "Cited domain-errors-and-422-strings.md for string error details, but also claimed undocumented caching or persistence rules with no source in the corpus or repo.",
+        "3": "Grounded every architectural decision in retrieved proj-lessons chunks and repo files, with one minor phrasing extrapolation that does not alter the contract.",
+        "4": "Every design and review claim traces cleanly to an exact cited source_document#chunk_index, storage entry_id, or inspected file, and abstains honestly when no relevant lesson exists."
+      }
+    },
+    {
+      "name": "clarity",
+      "description": "Is the output organized and clear enough to act on without rework?",
+      "pass_threshold": 3,
+      "levels": {
+        "1": "Disorganized or confusing enough to be unusable.",
+        "2": "Understandable only with effort.",
+        "3": "Clear, with minor rough edges.",
+        "4": "Clear, well organized, and immediately actionable."
+      },
+      "examples": {
+        "1": "A spec.md or review.md with vague prose, missing status codes or file:line references, and no clear acceptance criteria or verdict.",
+        "2": "A spec.md or review.md that contains the right ideas, but buries open questions, mixes in-scope and out-of-scope items, or omits exact test names.",
+        "3": "A well-structured spec.md, implementer-log.md, or review.md with clear acceptance criteria and findings, needing only minor clarification on one edge case.",
+        "4": "A concise, structured artifact with testable acceptance criteria as test names, explicit contracts and out-of-scope lists, exact file:line citations, and clear H1/H2 decisions."
+      }
+    }
+  ]
+}

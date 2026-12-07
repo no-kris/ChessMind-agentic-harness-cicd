@@ -20,7 +20,7 @@ def test_governed_directories_are_versioned_when_present():
     optional_dirs = [
         ".agents",
         ".skills",
-        "mcp-servers",
+        "mcp",
         "eval",
         "scripts",
     ]

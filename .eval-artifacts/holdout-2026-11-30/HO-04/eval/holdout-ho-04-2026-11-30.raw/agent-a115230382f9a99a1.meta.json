@@ -1,0 +1,1 @@
+{"agentType":"backend-tester","isBuiltIn":false,"launchedWithDefaults":true,"description":"Write red tests","toolUseId":"toolu_01NGfSgc1jQWsnGcixKTWT8i","parentAgentId":"a3ca1a1d090200960","spawnDepth":2,"requestShape":"background","requestNonInteractive":true,"model":"claude-opus-5-5","modelNotNamed":true,"pickedEffortModel":"claude-opus-5-5","finished":true}

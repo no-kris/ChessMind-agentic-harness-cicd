@@ -1,5 +1,7 @@
 # Module 4.2 — LaunchCode Agentic Engineer (CI/CD)
 
+> **This fork also contains the ChessMind project.** See [README-chessmind.md](README-chessmind.md).
+
 > **Note:** This repository covers **Module 4.2 (CI/CD) only.**
 > For Module 4.1 and Module 4.3, use the materials in the main course repository:
 > [https://github.com/jeffheaton/LaunchCodeAgenticEngineer/tree/main/module_4](https://github.com/jeffheaton/LaunchCodeAgenticEngineer/tree/main/module_4)
@@ -303,43 +305,45 @@ Note: agents added this way are lost when the container exits (since it runs wit
 
 ## Running Subagent Containers
 
-`scripts/run-agent.sh` (macOS/Linux) and `scripts/run-agent.ps1` (Windows) launch a subagent container enforcing the governance policy for the given role. Pass the role name as the first argument; any additional arguments are forwarded to the container.
+`scripts/run-agent.sh` (macOS/Linux) and `scripts/run-agent.ps1` (Windows) launch one ChessMind pipeline role in its own container, with only the mounts and network that role's grants in `docs/governance-policy.md` need. Pass the role name first; any further arguments are forwarded to the container.
+
+Roles: `orchestrator`, `planner`, `tester` (or `backend-tester`), `implementer` (or `endpoint-builder`), `reviewer`. Any other name is refused.
+
+| Role | Writable mounts (repo is otherwise read-only) | Network |
+|---|---|---|
+| orchestrator | `docs/orchestrator-runs/` | `chessmind-net` (no storage/retrieval) |
+| planner | `docs/orchestrator-runs/` | shared with the harness container (storage/retrieval) |
+| tester | `docs/orchestrator-runs/`, `backend/tests/`, plus throwaway `frontend/node_modules` and `frontend/dist` | `chessmind-net` (no storage/retrieval) |
+| implementer | `docs/orchestrator-runs/`, `backend/app/api/`, `backend/app/services/` | shared with the harness container (storage/retrieval) |
+| reviewer | `docs/orchestrator-runs/` | shared with the harness container (storage/retrieval) |
+
+Every role also gets `.memory/tools-audit.log` and `.memory/policy-audit.log` (so its calls are audited), the `claude-auth` volume, and egress only through the proxy. The exact file patterns and modes inside each writable directory are still enforced by `mcp/tools_server.py` and `mcp/write_scopes.json`.
+
+The planner, implementer and reviewer reach the storage and retrieval servers through the harness container's network, so start that container (named `chessmind-harness`) and its MCP servers first, as described in `setup.md`. The tester uses the image's own `STOCKFISH_PATH` (`/usr/games/stockfish`); a host value is not passed in.
 
 **macOS / Linux:**
 
 ```bash
-# Read-only workspace, no memory mount (reviewer, tester, project-manager)
-./scripts/run-agent.sh reviewer
-
-# Read-write workspace, memory mounted (implementer, orchestrator)
-./scripts/run-agent.sh implementer
-
-# Pass a command to run inside the container
-./scripts/run-agent.sh tester python3 -m pytest eval/ -v
+./scripts/run-agent.sh planner
+./scripts/run-agent.sh tester
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-# Read-only workspace, no memory mount
-.\scripts\run-agent.ps1 reviewer
-
-# Read-write workspace, memory mounted
-.\scripts\run-agent.ps1 implementer
-
-# Pass a command to run inside the container
-.\scripts\run-agent.ps1 tester python3 -m pytest eval/ -v
+.\scripts\run-agent.ps1 planner
+.\scripts\run-agent.ps1 tester
 ```
 
-Override the default image (`launchcode-agentic:module4`) with the `AGENT_IMAGE` environment variable:
+Override the image (default `chessmind-harness`) with `AGENT_IMAGE`, and the harness container name with `HARNESS_CONTAINER`:
 
 ```bash
-AGENT_IMAGE=heatonresearch/agentic_engineer_4:latest ./scripts/run-agent.sh implementer
+AGENT_IMAGE=chessmind-harness:dev HARNESS_CONTAINER=my-harness ./scripts/run-agent.sh reviewer
 ```
 
 ```powershell
-$env:AGENT_IMAGE = 'heatonresearch/agentic_engineer_4:latest'
-.\scripts\run-agent.ps1 implementer
+$env:AGENT_IMAGE = 'chessmind-harness:dev'
+.\scripts\run-agent.ps1 reviewer
 ```
 
 ---

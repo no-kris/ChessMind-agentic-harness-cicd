@@ -1,0 +1,9 @@
+{
+  "file_read": ["planner", "implementer", "reviewer", "tester", "orchestrator", "witness"],
+  "file_write": ["planner", "implementer", "reviewer", "tester", "orchestrator", "witness"],
+  "codebase_search": ["planner", "implementer", "reviewer"],
+  "git_status": ["orchestrator", "tester", "implementer", "reviewer", "witness"],
+  "test_runner": ["tester"],
+  "file_sha256": ["tester", "witness"],
+  "shell": []
+}

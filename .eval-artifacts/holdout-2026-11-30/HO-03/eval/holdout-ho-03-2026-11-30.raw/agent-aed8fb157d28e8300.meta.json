@@ -1,0 +1,1 @@
+{"agentType":"reviewer","isBuiltIn":false,"launchedWithDefaults":true,"description":"Review move analysis round 1","toolUseId":"toolu_016ZyZ7qTFrHnPDWa3Rpqe53","parentAgentId":"a23a45785eb4c2e20","spawnDepth":2,"requestShape":"background","requestNonInteractive":true,"model":"claude-opus-5-5","modelNotNamed":true,"pickedEffortModel":"claude-opus-5-5","finished":true}
