@@ -1,0 +1,1 @@
+6 agents, 130 events, duration 674.7s (wall 977s, H1 wait 302s excluded), non-cache tokens 104500

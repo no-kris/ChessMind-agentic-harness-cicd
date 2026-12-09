@@ -1,0 +1,14 @@
+{
+  "write_entry": [
+    "implementer"
+  ],
+  "read_entry": [
+    "planner"
+  ],
+  "list_entries": [
+    "planner",
+    "implementer"
+  ],
+  "update_entry": [],
+  "delete_entry": []
+}

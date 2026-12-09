@@ -1,0 +1,28 @@
+{
+  "retrieve": {
+    "orchestrator": {
+      "granted": false,
+      "denial_reason": "Least privilege: coordination does not use lessons; the planner brings them into the spec"
+    },
+    "planner": {
+      "granted": true,
+      "classification_ceiling": "internal"
+    },
+    "tester": {
+      "granted": false,
+      "denial_reason": "Least privilege: tests derive from the spec and testing standards, not from lessons"
+    },
+    "implementer": {
+      "granted": false,
+      "denial_reason": "Least privilege: prior lessons reach the build through the planner's spec"
+    },
+    "reviewer": {
+      "granted": true,
+      "classification_ceiling": "internal"
+    },
+    "witness": {
+      "granted": false,
+      "denial_reason": "Least privilege: comparing test-file digests has no use for lessons"
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{"agentType":"planner","isBuiltIn":false,"launchedWithDefaults":true,"description":"Plan move-analysis spec","toolUseId":"toolu_01XbXggEQc8DFs92y4EsAzVR","parentAgentId":"a23a45785eb4c2e20","spawnDepth":2,"requestShape":"background","requestNonInteractive":true,"model":"claude-opus-5-5","modelNotNamed":true,"pickedEffortModel":"claude-opus-5-5","finished":true}

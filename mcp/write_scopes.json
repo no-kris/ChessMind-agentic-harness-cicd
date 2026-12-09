@@ -1,0 +1,25 @@
+{
+  "orchestrator": [
+    {"pattern": "docs/orchestrator-runs/*/log.md", "mode": "write"}
+  ],
+  "planner": [
+    {"pattern": "docs/orchestrator-runs/*/spec.md", "mode": "write"}
+  ],
+  "tester": [
+    {"pattern": "backend/tests/**", "mode": "untracked"},
+    {"pattern": "docs/orchestrator-runs/*/red-proof.md", "mode": "write"},
+    {"pattern": "docs/orchestrator-runs/*/green-report-round-*.md", "mode": "create"}
+  ],
+  "implementer": [
+    {"pattern": "backend/app/api/**", "mode": "untracked"},
+    {"pattern": "backend/app/services/**", "mode": "untracked"},
+    {"pattern": "docs/orchestrator-runs/*/implementer-log.md", "mode": "write"}
+  ],
+  "reviewer": [
+    {"pattern": "docs/orchestrator-runs/*/review.md", "mode": "write"}
+  ],
+  "witness": [
+    {"pattern": "docs/orchestrator-runs/*/integrity-g1.md", "mode": "create"},
+    {"pattern": "docs/orchestrator-runs/*/integrity-round-[123].md", "mode": "create"}
+  ]
+}
