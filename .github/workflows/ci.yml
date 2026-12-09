@@ -409,9 +409,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Download all artifacts
+      # Only the job reports and logs. The Docker build action also uploads
+      # *.dockerbuild records, which this job does not need and which have
+      # made the download fail.
+      - name: Download job reports
         uses: actions/download-artifact@v4
         with:
+          pattern: "*{-report,-reports,-review,-build}"
           path: ci-artifacts
           merge-multiple: true
 

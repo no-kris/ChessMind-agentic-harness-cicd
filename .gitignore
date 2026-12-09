@@ -63,6 +63,8 @@ cover/
 
 # Django stuff:
 *.log
+# Committed eval transcripts read their audit-log slices (<stem>.log, .tools.log, .policy.log).
+!.eval-artifacts/runs/*.log
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
